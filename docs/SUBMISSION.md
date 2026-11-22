@@ -6,7 +6,9 @@ Use this list before handing the project in or presenting it.
 
 - [ ] Open [`docs/team.json`](team.json).
 - [ ] Replace every `[Member …]` name and the `"Planned: …"` contribution text.
-- [ ] Fill in the institution if the cover should show it.
+- [ ] Confirm the institution line on the cover (currently Egyptian Chinese
+      University (ECU)); add `submission_date` to `team.json` only if the cover
+      should show a date.
 - [ ] Confirm the contribution percentages in [`docs/TEAM.md`](TEAM.md); do not
       publish numbers the team has not agreed on.
 - [ ] Run `python tools/build_docs.py` to rebuild the PDFs and slides with the

@@ -1,6 +1,7 @@
 # Team Roles and Contributions
 
-> **Status:** working draft. Seif Eldin Mohamed is the team lead. Replace the
+> **Status:** working draft. Seif Eldin Mohamed is the team lead and the
+> institution is Egyptian Chinese University (ECU). Replace the
 > `[Member …]` placeholders in [`team.json`](team.json), then run
 > `python tools/build_docs.py` to regenerate the report PDF with the final
 > names.

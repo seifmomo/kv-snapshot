@@ -362,11 +362,13 @@ def load_team() -> dict:
 
 def team_table(team: dict) -> str:
     rows: list[str] = []
+    pending = False
     for member in team.get("members", []):
         name = str(member.get("name", ""))
         role = str(member.get("role", ""))
         contribution = str(member.get("contributions", ""))
         is_pending = name.strip().startswith("[")
+        pending = pending or is_pending
         name_class = ' class="pending"' if is_pending else ""
         rows.append(
             "<tr>"
@@ -375,12 +377,19 @@ def team_table(team: dict) -> str:
             f"<td>{html.escape(contribution)}</td>"
             "</tr>"
         )
+    note = (
+        '<p class="pending-note">Bracketed names are placeholders. Replace them in '
+        "<code>docs/team.json</code> and rebuild this document before submission.</p>"
+        if pending
+        else ""
+    )
     return (
         '<table class="team-table"><thead><tr>'
         "<th>Member</th><th>Role</th><th>Contribution</th>"
         "</tr></thead><tbody>"
         + "".join(rows)
         + "</tbody></table>"
+        + note
     )
 
 
@@ -426,6 +435,7 @@ def cover_html(kind: str, team: dict) -> str:
         ]
     if institution:
         meta_items.append(("Institution", institution))
+    meta_items = [(label, value) for label, value in meta_items if value]
 
     meta_html = "".join(
         f'<div><span>{html.escape(label)}</span><strong>{value}</strong></div>'
@@ -647,6 +657,12 @@ figcaption {{
 }}
 .team-table td:first-child {{ white-space: nowrap; }}
 .pending {{ color: {CLAY_DEEP}; }}
+.pending-note {{
+  margin-top: 3pt;
+  color: {CLAY_DEEP};
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 8.2pt;
+}}
 /* Cover --------------------------------------------------------------- */
 .cover {{
   position: relative;
