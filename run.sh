@@ -1,3 +1,6 @@
 #!/usr/bin/env sh
-# Start the dashboard with sample data and open the browser.
-exec python3 -m kvstore --demo --open "$@"
+# Build and start the dashboard with sample data.
+set -eu
+cd "$(dirname "$0")"
+make
+exec ./kv-snapshot serve --demo --open "$@"

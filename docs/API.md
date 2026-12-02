@@ -35,7 +35,7 @@ a human-readable `message`.
 ### `GET /api/health`
 
 ```json
-{ "ok": true, "status": "ok", "version": "1.0.0" }
+{ "ok": true, "status": "ok", "version": "2.0.0" }
 ```
 
 ### `GET /api/status`
@@ -43,7 +43,7 @@ a human-readable `message`.
 ```json
 {
   "ok": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "entries": 6,
   "snapshots": 3,
   "latest_snapshot": {

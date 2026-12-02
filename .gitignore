@@ -1,14 +1,33 @@
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
+# Build outputs
+kv-snapshot
+kv-snapshot.exe
+kv-snapshot-tests
+kv-snapshot-tests.exe
+*.o
+*.obj
+build/
+
+# Runtime data
 snapshots/
 ci-snapshots/
+demo-data/
+smoke-data/
 *.kvs
 *.kvs.tmp
+smoke.log
+smoke.err
+
+# Documentation tooling caches and generated packages
+__pycache__/
+*.py[cod]
+.venv/
+venv/
 .pytest_cache/
-build/
 dist/
+
+# Editor / OS noise
+.vs/
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db

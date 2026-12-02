@@ -1,0 +1,5 @@
+# Optional tools for rebuilding the documentation only.
+# The KV Snapshot program itself has no Python or third-party dependencies.
+python-pptx>=0.6.23
+Pillow>=10.0
+pdfminer.six>=20221105

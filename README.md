@@ -1,87 +1,103 @@
-# KV Snapshot — Atomic Key–Value Store
+# KV Snapshot — Atomic Key–Value Store in C
 
 [![CI](https://github.com/seifmomo/kv-snapshot/actions/workflows/ci.yml/badge.svg)](https://github.com/seifmomo/kv-snapshot/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Dependencies](https://img.shields.io/badge/dependencies-none-59e3b3)](#)
-[![Tests](https://img.shields.io/badge/tests-72%20passing-59e3b3)](#testing)
+[![C99](https://img.shields.io/badge/C-99-00599C?logo=c&logoColor=white)](https://en.wikipedia.org/wiki/C99)
+[![Dependencies](https://img.shields.io/badge/runtime%20dependencies-none-59e3b3)](#)
+[![Tests](https://img.shields.io/badge/tests-78%20functions-59e3b3)](#tests)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A crash-safe, in-memory key–value store with **atomic snapshot files**, a
-**SHA-256 integrity check**, a browser dashboard, a small REST API, and a CLI.
-Built for a Systems Programming team project with the Python standard library
-only — no Flask, no database, no external packages.
+A crash-safe, in-memory key–value store written in **C99**. It provides atomic,
+checksummed snapshot files, a REST API, a browser dashboard, and an interactive
+CLI. The project is deliberately built without third-party libraries: the hash
+map, JSON parser, HTTP server, SHA-256 implementation, and platform layer are all
+part of the source tree.
 
 ![KV Snapshot dashboard](docs/images/dashboard.png)
 
 ## Why this project is interesting
 
-The data lives in memory, so reads and writes are fast and simple. Durability
-comes from a carefully ordered snapshot protocol:
+Reads and writes touch memory only. Durability is a separate, explicit action:
+creating a snapshot. The writer follows a strict protocol:
 
-1. Serialize a **consistent copy** of the store.
-2. Write to a temporary file in the **same directory**.
-3. Flush and `fsync` the file.
-4. `os.replace()` the temp file to its final unique name (atomic on one
-   filesystem).
-5. On POSIX, `fsync` the directory so the rename itself is durable.
+1. Copy the store while holding its mutex, then release the mutex.
+2. Encode the copy into the `KVSN` v1 binary format.
+3. Write to a temporary file in the **same directory** as the final snapshot.
+4. Flush the C stream and synchronise the file (`fsync` / `_commit`).
+5. Rename the temporary file to its final unique name atomically.
+6. On POSIX, `fsync` the directory so the rename itself survives a power loss.
 
-Restoring is just as careful: read the complete file, verify its magic,
-version, lengths, and SHA-256 checksum, parse it into a **new** dictionary, and
-only then swap it into the live store. A corrupt file can never partially
-damage live data.
+Restore is just as careful: read the complete file, verify its length and
+SHA-256 trailer, validate magic, version, entry count, every length, UTF-8, and
+duplicate keys, build a **new** hash map, and only then swap it into the live
+store. A failed restore cannot partially damage live data.
 
 ## Features
 
-- Thread-safe in-memory store (`threading.Lock`)
-- Binary snapshot format with magic bytes, version, entry count, and SHA-256
-- Atomic write: same-directory temp file → `fsync` → `rename` → directory `fsync`
-- Safe restore: verify everything before touching live state
+- Thread-safe store built on a chained hash map and an explicit mutex
+- Win32 `CRITICAL_SECTION` / threads on Windows; POSIX pthreads elsewhere
+- Binary `KVSN` v1 format with magic, version, big-endian lengths, and SHA-256
+- Atomic write: same-directory temp file → flush → `fsync` → rename → directory
+  `fsync`
+- Safe restore with full validation before a single reference swap
 - Path-traversal protection for snapshot names
-- Stale `.tmp` cleanup on startup
-- Browser dashboard (vanilla HTML/CSS/JS)
-- REST API using `http.server` only
-- Interactive CLI for a terminal demo
-- 72 unit, integration, and failure-injection tests
-- GitHub Actions CI on Ubuntu and Windows
+- Stale `.tmp` cleanup at startup
+- Browser dashboard in plain HTML, CSS, and JavaScript
+- REST API served by a small hand-written HTTP/1.1 server
+- Interactive CLI using the same core as the API
+- 78 test scenarios and 1,114 assertions, including injected I/O failures
+- GitHub Actions CI on Windows and Ubuntu
 
-## Quick start
+## Build
 
-Requires **Python 3.10+**. There is nothing to install.
+Requirements:
 
-```bash
-# from the project folder
-python -m kvstore --demo --open
+- A C99 compiler (`gcc`, `clang`, or MinGW-w64)
+- `make` (Windows: `mingw32-make`)
+- No third-party C libraries
+
+### Windows (MinGW)
+
+```bat
+mingw32-make
+kv-snapshot.exe serve --demo --open
 ```
 
-Open <http://127.0.0.1:8080> if the browser does not open automatically.
+### Linux / macOS
+
+```bash
+make
+./kv-snapshot serve --demo --open
+```
+
+The dashboard is served at <http://127.0.0.1:8080>. If the browser does not open,
+visit that URL manually. Use `--port 8090` if port 8080 is already occupied.
 
 Without demo data:
 
-```bash
-python -m kvstore
+```bat
+kv-snapshot.exe serve
 ```
 
-Restore the newest snapshot when the server starts:
+Restore the newest snapshot at startup:
 
-```bash
-python -m kvstore --load-latest
+```bat
+kv-snapshot.exe serve --load-latest
 ```
-
-Useful options:
 
 | Option | Meaning |
 | --- | --- |
 | `--host 127.0.0.1` | Bind address (default: localhost only) |
-| `--port 8080` | TCP port |
+| `--port 8080` | TCP port (`0` selects a free port) |
 | `--data-dir snapshots` | Folder for `.kvs` files |
-| `--load-latest` | Restore newest snapshot before serving |
-| `--demo` | Add sample entries if the store is empty |
-| `--open` | Open the dashboard in your browser |
+| `--web-root web` | Folder containing the dashboard assets |
+| `--load-latest` | Restore the newest snapshot before serving |
+| `--demo` | Add sample entries when they are absent |
+| `--open` | Open the dashboard in the default browser |
 
 ## CLI
 
-```bash
-python -m kvstore.cli --data-dir snapshots
+```bat
+kv-snapshot.exe cli --data-dir snapshots
 ```
 
 ```text
@@ -90,31 +106,38 @@ created
 kv> get greeting
 hello from the CLI
 kv> snapshot
-created snap-20261118-111500-123456.kvs (1 entries, 118 bytes)
+created snap-20261202-101500-123456.kvs (1 entries, 76 bytes)
 kv> snapshots
-kv> restore snap-20261118-111500-123456.kvs
-restored 1 entries
+kv> restore snap-20261202-101500-123456.kvs
+restored 1 entries from snap-20261202-101500-123456.kvs
 ```
 
-Type `help` inside the CLI for all commands.
+Type `help` inside the CLI for all commands. Quoted values may contain spaces.
 
 ## Tests
 
+```bat
+mingw32-make test
+```
+
+On POSIX:
+
 ```bash
-python -m unittest discover -s tests -v
+make test
 ```
 
 The suite covers:
 
-- store validation and concurrent readers/writers
+- store validation, CRUD, Unicode, copy isolation, and concurrent access
 - binary format round-trips and every malformed-file branch
 - REST CRUD, validation, snapshots, restore, and path traversal
-- disk-full (`fsync` failure) and rename failure
+- injected write, `fsync`, rename, and read failures
 - corruption/truncation with live state unchanged
 - stale temp-file cleanup
 - serialized concurrent snapshots and point-in-time consistency
 
-Current result: **72 tests passing**.
+Current result on Windows/MinGW: **78 test functions, 1,114 assertions, 0
+failures**.
 
 ## API
 
@@ -135,9 +158,7 @@ Base URL: `http://127.0.0.1:8080`
 All responses use `{"ok": true, …}` or
 `{"ok": false, "error": {"code": "…", "message": "…"}}`.
 Validation errors return `400`, missing keys/files `404`, corrupt snapshots
-`422`, and unexpected storage failures `500`.
-
-Example:
+`422`, and storage failures `500`.
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/entries \
@@ -147,6 +168,8 @@ curl -X POST http://127.0.0.1:8080/api/entries \
 curl -X POST http://127.0.0.1:8080/api/snapshots
 curl http://127.0.0.1:8080/api/snapshots
 ```
+
+The complete contract is in [`docs/API.md`](docs/API.md).
 
 ## Snapshot file format (`KVSN` v1)
 
@@ -158,7 +181,7 @@ All integers are big-endian.
 | 4 | 1 | Version (`1`) |
 | 5 | 3 | Reserved padding |
 | 8 | 4 | Number of entries |
-| 12 | … | Entries |
+| 12 | … | Entries, sorted by key |
 | end−32 | 32 | SHA-256 of all preceding bytes |
 
 Each entry:
@@ -171,32 +194,77 @@ Each entry:
 | value length | UTF-8 value |
 
 Limits: key ≤ 256 bytes, value ≤ 64 KiB, at most 100,000 entries per snapshot.
+Snapshot names are `snap-YYYYMMDD-HHMMSS-microseconds.kvs`; a `-2`, `-3`, …
+counter is appended if two snapshots share a microsecond.
 
 ## Project structure
 
 ```text
 kv-snapshot/
-├── kvstore/
-│   ├── store.py          # thread-safe in-memory map + validation
-│   ├── snapshot.py       # format, checksum, atomic writer, safe restore
-│   ├── server.py         # http.server API + static dashboard
-│   ├── cli.py            # interactive terminal client
-│   └── web/              # index.html, style.css, app.js
+├── src/
+│   ├── main.c          # command parsing and server startup
+│   ├── store.c/.h      # validation, locking, sorted views, whole-state swap
+│   ├── hashmap.c/.h    # chained hash map with FNV-1a hashing
+│   ├── snapshot.c/.h   # KVSN format, manager, atomic write, safe restore
+│   ├── server.c/.h     # HTTP/1.1 server, REST routes, static dashboard
+│   ├── json.c/.h       # bounded JSON parser and string escaping
+│   ├── cli.c/.h        # interactive terminal client
+│   ├── platform.c/.h   # threads, mutexes, sockets, files, time, signals
+│   ├── sha256.c/.h     # SHA-256 implementation
+│   ├── utf8.c/.h       # UTF-8 validation and decoding
+│   ├── buffer.c/.h     # growable byte/string buffer
+│   ├── util.c/.h       # string, path, and time helpers
+│   └── error.c/.h      # project error codes and messages
 ├── tests/
-│   ├── test_store.py
-│   ├── test_snapshot.py
-│   ├── test_api.py
-│   └── test_failure_modes.py
-├── docs/
-│   ├── KV-Snapshot-Project-Report.pdf
-│   ├── KV-Snapshot-Code-Discussion-Guide.pdf
-│   ├── KV-Snapshot-Presentation.pptx
-│   ├── REPORT.md / CODE_GUIDE.md / TEAM.md / API.md / DEMO.md
-│   └── images/
-├── .github/workflows/ci.yml
-├── run.py
-└── requirements.txt      # intentionally empty (stdlib only)
+│   ├── test_main.c     # harness and shared helpers
+│   ├── test_store.c    # 13 scenarios
+│   ├── test_snapshot.c # 27 scenarios
+│   ├── test_failure.c  # 9 scenarios
+│   ├── test_json.c     # 11 scenarios
+│   └── test_api.c      # 18 scenarios
+├── web/                # index.html, style.css, app.js
+├── docs/               # report, viva guide, API, demo, diagrams
+├── tools/              # documentation and packaging scripts
+├── Makefile
+└── .github/workflows/ci.yml
 ```
+
+## Design notes
+
+- **One store mutex, one snapshot mutex.** The store mutex protects map
+  operations and the copy used by a snapshot. The manager mutex serialises
+  create/restore so two writers cannot race in the snapshot directory.
+- **Copy before snapshot.** `kvs_store_snapshot()` clones the map under the
+  store mutex, then releases it. Encoding and disk I/O happen outside the lock,
+  so normal reads and writes continue.
+- **Checksum before parsing.** The SHA-256 trailer is verified before any entry
+  length is trusted. Every length is then bounds-checked against the body size.
+- **Same-directory temp file.** `rename(2)` / `MoveFileEx` is atomic only on one
+  filesystem, so the temp file must live beside the final snapshot.
+- **Whole-state swap on restore.** `kvs_store_replace_all()` validates a private
+  map, then swaps the map under the mutex. Restore is a rollback, not a merge.
+- **No hidden dependencies.** Every subsystem is in `src/`, which keeps the
+  project inspectable and defensible line by line.
+
+## Platform notes
+
+- Windows uses Win32 threads and `CRITICAL_SECTION`; POSIX builds use pthreads.
+- Windows durability uses `_commit` on the file and
+  `MoveFileExA(..., MOVEFILE_WRITE_THROUGH)` for the rename. Opening a directory
+  as a file is not supported on Windows, so the directory `fsync` step is
+  skipped there. POSIX performs it.
+- The HTTP server is intentionally small and supports the methods used by the
+  dashboard and API. It is not a general-purpose web server.
+
+## Limitations
+
+- Single-process, local-only server (no authentication or TLS).
+- Snapshot creation blocks other snapshot operations; normal reads and writes
+  continue while the file is written.
+- No snapshot retention policy (old files are kept deliberately).
+- Full-file snapshots; a write-ahead log would be more efficient for a much
+  larger data set.
+- SHA-256 detects accidental corruption, not malicious tampering.
 
 ## Documentation
 
@@ -206,33 +274,9 @@ kv-snapshot/
 - **Demo script:** [`docs/DEMO.md`](docs/DEMO.md)
 - **API contract:** [`docs/API.md`](docs/API.md)
 - **Team roles:** [`docs/TEAM.md`](docs/TEAM.md)
-- **Rebuild PDFs/slides:** `python tools/build_docs.py` (needs Chrome or Edge;
-  the slide deck also needs `python-pptx` and Pillow, and TOC page numbers use
-  the optional `pdfminer.six` package)
-
-## Design notes
-
-- **One lock, not a reader/writer lock.** The critical sections are tiny; one
-  lock is easier to prove correct. Disk I/O happens outside the store lock.
-- **Copy before snapshot.** `store.snapshot()` takes a copy under the lock and
-  releases it, so writes can continue while the file is serialized.
-- **Checksum before parsing.** A corrupt file is rejected before entry lengths
-  are trusted. Every length is bounds-checked before slicing.
-- **Same-directory temp file.** `os.replace` is atomic only on one filesystem,
-  so the temp file must live beside the final snapshot.
-- **Python is deliberate.** `os.fsync`, `os.replace`, `open`, and directory
-  `fsync` are the same operating-system concepts used from C or Go; the code is
-  short enough to explain in a viva. The GIL does **not** make a
-  check-then-write sequence atomic, so the store still uses an explicit lock.
-
-## Limitations
-
-- Single-process, local-only server (no authentication or TLS).
-- Snapshot creation blocks other snapshot operations; normal reads/writes
-  continue while the file is written.
-- No snapshot retention policy (old files are kept deliberately).
-- Windows skips directory `fsync` because opening a directory as a file is not
-  supported there.
+- **Rebuild PDFs/slides:** `python tools/build_docs.py` (documentation tooling
+  only; install `pip install -r requirements-docs.txt`, and keep Chrome or Edge
+  available for rendering)
 
 ## Team
 

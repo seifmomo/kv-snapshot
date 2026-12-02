@@ -16,8 +16,9 @@ Use this list before handing the project in or presenting it.
 
 ## 2. Verification
 
-- [ ] `python -m unittest discover -s tests -v` → **72 tests pass**.
-- [ ] `python -m kvstore --demo --open` → dashboard loads at
+- [ ] `mingw32-make` → builds `kv-snapshot.exe` with no warnings.
+- [ ] `mingw32-make test` → **78 test functions, 1,114 assertions, 0 failures**.
+- [ ] `kv-snapshot.exe serve --demo --open` → dashboard loads at
       <http://127.0.0.1:8080>.
 - [ ] Create an entry, edit it, delete it.
 - [ ] Create two snapshots; confirm both appear in **Saved copies**.
@@ -44,7 +45,9 @@ Use this list before handing the project in or presenting it.
       <https://github.com/seifmomo/kv-snapshot>.
 - [ ] The **CI** badge is green on the default branch.
 - [ ] The MIT licence and `.gitignore` are present.
-- [ ] No snapshot files, caches, or local paths are committed.
+- [ ] No snapshot files, build outputs, caches, or local paths are committed.
+- [ ] The source tree contains the C implementation only; Python is used only
+      for optional documentation tooling under `tools/`.
 
 ## 5. Package
 
@@ -54,7 +57,7 @@ python tools/package_submission.py
 
 This writes `dist/KV-Snapshot-Submission.zip` with a clean copy of the project
 and the generated documents. The `dist/` folder is intentionally ignored by
-Git.
+Git. The archive excludes build outputs and runtime snapshot files.
 
 ## 6. Five-minute demo order
 
@@ -64,4 +67,4 @@ Git.
 3. Change the entry and create a second snapshot.
 4. Restore the first snapshot; show that the change is rolled back.
 5. Run the corrupt-file demo from [`DEMO.md`](DEMO.md).
-6. Show the test summary: **72 tests, OK**.
+6. Show the test summary: **78 test functions, 1,114 assertions, 0 failures**.

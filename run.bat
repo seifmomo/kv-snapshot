@@ -1,3 +1,5 @@
 @echo off
-REM Start the dashboard with sample data and open the browser.
-python -m kvstore --demo --open %*
+REM Build and start the dashboard with sample data.
+mingw32-make
+if errorlevel 1 exit /b 1
+kv-snapshot.exe serve --demo --open %*

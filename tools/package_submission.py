@@ -5,8 +5,8 @@ Usage:
     python tools/package_submission.py
 
 The archive is written to ``dist/KV-Snapshot-Submission.zip`` and contains a
-single top-level ``kv-snapshot/`` folder.  Generated caches, local snapshot
-files, and the ``dist`` folder itself are excluded.
+single top-level ``kv-snapshot/`` folder. Build outputs, runtime snapshot files,
+caches, the ``dist`` folder itself, and unrelated local files are excluded.
 """
 
 from __future__ import annotations
@@ -22,16 +22,30 @@ ARCHIVE = DIST / "KV-Snapshot-Submission.zip"
 
 EXCLUDED_DIRS = {
     ".git",
+    ".github",  # CI config is published in the repository, not needed in the zip
     ".venv",
     "venv",
     "__pycache__",
     ".pytest_cache",
+    ".vs",
+    ".vscode",
+    ".idea",
     "snapshots",
     "ci-snapshots",
     "dist",
     "demo-data",
+    "smoke-data",
 }
-EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".kvs", ".tmp"}
+EXCLUDED_NAMES = {
+    "queue.cpp",  # unrelated local exercise, not part of this project
+    "kv-snapshot",
+    "kv-snapshot.exe",
+    "kv-snapshot-tests",
+    "kv-snapshot-tests.exe",
+    "smoke.log",
+    "smoke.err",
+}
+EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".kvs", ".tmp", ".o", ".obj"}
 
 
 def included_files() -> list[Path]:
@@ -41,6 +55,8 @@ def included_files() -> list[Path]:
             continue
         relative = path.relative_to(ROOT)
         if any(part in EXCLUDED_DIRS for part in relative.parts):
+            continue
+        if path.name in EXCLUDED_NAMES:
             continue
         if path.suffix.lower() in EXCLUDED_SUFFIXES:
             continue
@@ -59,8 +75,11 @@ def main() -> int:
     manifest = [
         "KV Snapshot — submission package",
         f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
-        "Tests: 72",
-        "Run: python -m kvstore --demo --open",
+        "Implementation: C99 (no third-party runtime libraries)",
+        "Tests: 78 test functions, 1,114 assertions",
+        "Build (Windows): mingw32-make",
+        "Build (Linux/macOS): make",
+        "Run: kv-snapshot serve --demo --open",
         "Docs: docs/KV-Snapshot-Project-Report.pdf",
         "      docs/KV-Snapshot-Code-Discussion-Guide.pdf",
         "      docs/KV-Snapshot-Presentation.pptx",

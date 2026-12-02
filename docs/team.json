@@ -12,23 +12,23 @@
     },
     {
       "name": "[Member 2]",
-      "role": "KV Store Developer",
-      "contributions": "Planned: in-memory map, validation, thread safety."
+      "role": "Store Developer",
+      "contributions": "Planned: C hash map, validation, mutex protection, CRUD."
     },
     {
       "name": "[Member 3]",
       "role": "Snapshot Writer",
-      "contributions": "Planned: serialization, temp file, fsync, atomic rename."
+      "contributions": "Planned: binary encoding, temp file, fsync, atomic rename."
     },
     {
       "name": "[Member 4]",
       "role": "Restore & Validation",
-      "contributions": "Planned: parsing, checksum verification, safe swap."
+      "contributions": "Planned: decoding, bounds checks, checksum, safe whole-state swap."
     },
     {
       "name": "[Member 5]",
       "role": "API Developer",
-      "contributions": "Planned: REST endpoints, JSON schemas, error mapping."
+      "contributions": "Planned: HTTP parser, REST endpoints, JSON validation, error mapping."
     },
     {
       "name": "[Member 6]",

@@ -10,28 +10,53 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+  build-and-test:
+    name: C99 on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python: ["3.10", "3.12"]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up MinGW and make
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
         with:
-          python-version: ${{ matrix.python }}
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc make
 
-      - name: Run test suite
-        run: python -m unittest discover -s tests -v
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: make
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: make test
+
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: make
+
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        run: make test
 
       - name: Smoke-test the CLI
         shell: bash
         run: |
-          printf 'set ci ok\nsnapshot\nlist\nquit\n' | python -m kvstore.cli --data-dir ci-snapshots
+          printf 'set ci ok\nsnapshot\nlist\nquit\n' | ./kv-snapshot cli --data-dir ci-snapshots
+
+      - name: Upload test binary
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kv-snapshot-tests-${{ matrix.os }}
+          path: kv-snapshot-tests*
+          if-no-files-found: ignore

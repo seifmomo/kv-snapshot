@@ -1,8 +1,8 @@
 # Code Discussion & Viva Guide
 
-**Project:** KV Snapshot — Atomic Key–Value Store  
+**Project:** KV Snapshot — Atomic Key–Value Store in C  
 **Team Lead:** Seif Eldin Mohamed  
-**Purpose:** a study companion for discussing the code with the doctor.
+**Purpose:** a study companion for discussing the C code with the doctor.
 
 ---
 
@@ -10,10 +10,10 @@
 
 Read sections 2–5 first: they give you the story and the reading order. Then use
 the deep dives while the code is open. Section 10 contains 30 likely questions
-with short answers. Section 12 lists small changes you can make live if the
+with short answers. Section 11 lists small changes you can make live if the
 doctor asks, “Can you show me how you would add…?”
 
-The goal is not to memorize every line. The goal is to be able to point at a
+The goal is not to memorise every line. The goal is to be able to point at a
 file and say **what problem it solves, what the critical line is, and what
 happens when it fails**.
 
@@ -21,17 +21,17 @@ happens when it fails**.
 
 ## 2. The 60-second explanation
 
-> KV Snapshot is an in-memory key–value store. Reads and writes are fast because
-> the data lives in a Python dictionary protected by a lock. Durability is a
-> separate, explicit operation: a snapshot. To create one, I copy the dictionary
-> under the lock, serialize it into a binary file with a SHA-256 trailer, write
-> it to a temporary file in the same directory, `fsync` the file, rename it
-> atomically to its final unique name, and on POSIX `fsync` the directory. To
-> restore, I read the complete file, verify its magic, version, lengths, UTF-8,
-> and checksum, parse into a **new** dictionary, and only then swap it into the
-> live store. If anything fails, the old snapshots and the live data are
-> untouched. There is a web dashboard, a REST API, a CLI, and 72 tests including
-> disk-full and corruption cases.
+> KV Snapshot is an in-memory key–value store written in C99. Reads and writes
+> are fast because the data lives in a hash map protected by a mutex. Durability
+> is a separate, explicit operation: a snapshot. To create one, I clone the map
+> under the mutex, serialise it into a binary file with a SHA-256 trailer, write
+> it to a temporary file in the same directory, flush and `fsync`/`_commit` the
+> file, rename it atomically to its final unique name, and on POSIX `fsync` the
+> directory. To restore, I read the complete file, verify its magic, version,
+> lengths, UTF-8, and checksum, build a **new** hash map, and only then swap it
+> into the live store. If anything fails, the old snapshots and the live data are
+> untouched. There is a web dashboard, a REST API, a CLI, and 78 test functions
+> with 1,114 assertions, including disk-failure and corruption cases.
 
 That is the whole project in one breath. Everything else is detail.
 
@@ -39,18 +39,20 @@ That is the whole project in one breath. Everything else is detail.
 
 ## 3. Twelve facts to know cold
 
-1. The working data is a Python `dict` in `KVStore._data`.
-2. One `threading.Lock` protects the dictionary; disk I/O never happens under it.
+1. The working data is a `KvMap` inside `KvStore`, using chained buckets and
+   FNV-1a hashing.
+2. One `KvsMutex` protects the map; disk I/O never happens under it.
 3. A snapshot is a **full copy**, not a log.
 4. The file magic is `KVSN`; the version is `1`.
 5. All integers in the file are **big-endian**.
 6. The last 32 bytes are SHA-256 of everything before them.
 7. The temp file must be in the **same directory** as the final file.
-8. `os.replace` is the atomic rename; `os.fsync` is the durability barrier.
+8. `rename(2)` / `MoveFileEx` is the atomic publish; `fsync`/`_commit` is the
+   durability barrier.
 9. Restore validates **before** changing live state.
 10. A failed restore cannot partially overwrite the store.
-11. Two snapshots at once are serialized by `SnapshotManager._lock`.
-12. The checksum detects corruption, not tampering or unauthorized access.
+11. Two snapshots at once are serialised by the manager mutex.
+12. The checksum detects corruption, not tampering or unauthorised access.
 
 ---
 
@@ -58,12 +60,13 @@ That is the whole project in one breath. Everything else is detail.
 
 If the doctor says “walk me through the code,” use this order:
 
-1. `kvstore/store.py` — what the data is and how it is protected.
-2. `kvstore/snapshot.py` — how it becomes bytes, how bytes become a file.
-3. `kvstore/server.py` — how a request reaches the core.
-4. `kvstore/web/app.js` — how the dashboard calls the API.
-5. `tests/test_failure_modes.py` — how the safety claims are tested.
-6. `README.md` — how to run it.
+1. `src/hashmap.c` — what the data is and how it is stored.
+2. `src/store.c` — validation and the mutex boundary.
+3. `src/snapshot.c` — how the map becomes bytes and how bytes become a file.
+4. `src/platform.c` — the real `fsync` and rename calls.
+5. `src/server.c` — how a request reaches the core.
+6. `web/app.js` — how the dashboard calls the API.
+7. `tests/test_failure.c` — how the safety claims are tested.
 
 Do not start with HTML or CSS. Start with the data and the failure guarantees.
 
@@ -71,117 +74,174 @@ Do not start with HTML or CSS. Start with the data and the failure guarantees.
 
 ## 5. File-by-file walkthrough
 
-### 5.1 `kvstore/store.py` — the in-memory map
+### 5.1 `src/error.c/.h`, `src/util.c/.h`, `src/buffer.c/.h`
 
-**What it owns:** the dictionary, validation rules, and the store lock.
+**What they own:** the small shared vocabulary used by every module.
 
-Important constants:
+`KvsError` contains a numeric code and a fixed message buffer. Every public
+function returns `0` on success and `-1` on failure, and writes a human-readable
+message into the error object. This avoids `errno` leaking into API responses and
+keeps error handling consistent.
 
-```python
-MAX_KEY_BYTES = 256
-MAX_VALUE_BYTES = 64 * 1024
+`buffer.c` is a growable byte buffer used by JSON output and HTTP responses. It
+tracks `length` and `capacity`, grows geometrically, and always leaves room for a
+terminating NUL. It checks for `size_t` overflow before growing.
+
+`util.c` contains small helpers: case-insensitive ASCII comparison, suffix
+checks, string duplication, and safe formatting. They are deliberately boring;
+the interesting code is in the modules below.
+
+**If asked “why not use a library like cJSON?”**  
+The project is a systems-programming exercise. The JSON we accept is a small
+subset, and writing the parser makes its limits and error handling visible. It
+also keeps the dependency count at zero, which is one of the project's stated
+requirements.
+
+### 5.2 `src/hashmap.c/.h` — the data structure
+
+**What it owns:** the map, its buckets, and the entry lifecycle.
+
+Each `KvEntry` stores:
+
+```c
+char *key;
+size_t key_length;
+char *value;
+size_t value_length;
+uint64_t hash;
+KvEntry *next;
+```
+
+The hash is FNV-1a over the key bytes. The table starts at 16 buckets and doubles
+when `count + 1` would exceed 75% of the bucket count. Collisions are resolved by
+chaining. Lookup compares the cached hash first, then the key length, then the
+bytes:
+
+```c
+if (entry->hash == hash && entry->key_length == key_length &&
+    memcmp(entry->key, key, key_length) == 0)
+```
+
+The cached hash makes a mismatch cheap. The length check prevents `memcmp` from
+reading beyond a shorter key. The byte comparison is the final authority, so a
+hash collision cannot return the wrong value.
+
+`kvs_map_clone()` walks every bucket and inserts copies into a new map. It is
+used for snapshots. The clone owns its own key/value allocations; freeing the
+original map cannot invalidate the copy.
+
+**If asked “why FNV-1a and not a cryptographic hash?”**  
+The hash is only used for bucket selection inside memory. An attacker who can
+choose keys can create collisions, but this is a local demo, not a hostile
+multi-tenant service. FNV-1a is small, fast, and easy to explain. SHA-256 is used
+where integrity matters: the snapshot trailer.
+
+**If asked “what is the complexity?”**  
+Average O(1) for get/set/delete, O(n) for clone and for listing. Worst case is
+O(n) per operation if every key lands in one bucket. The 75% load factor and
+doubling keep the average case healthy.
+
+### 5.3 `src/store.c/.h` — validation and the mutex
+
+**What it owns:** the public store API and the rules for valid data.
+
+Limits:
+
+```c
+#define KVS_MAX_KEY_BYTES 256
+#define KVS_MAX_VALUE_BYTES (64 * 1024)
+#define KVS_MAX_ENTRIES 100000
 ```
 
 Why bytes, not characters? A UTF-8 character can take several bytes. The file
 format stores byte lengths, so the limits are expressed in bytes for consistency
 between memory and disk.
 
-`validate_key()` rejects:
+`kvs_validate_key()` rejects:
 
-- non-strings
-- empty or whitespace-only keys
-- control characters (including newlines)
-- keys over 256 UTF-8 bytes
+- `NULL` or zero-length keys
+- invalid UTF-8
+- keys containing only whitespace
+- control characters (code points below 32 and DEL)
+- keys over 256 bytes
 
-`validate_value()` rejects non-strings and values over 64 KiB, but allows the
-empty string.
+`kvs_validate_value()` rejects invalid UTF-8 and values over 64 KiB, but allows
+the empty value. Values may contain control characters because they are data, not
+identifiers.
 
-`set()` returns `True` if the key is new and `False` if it replaced an existing
-value. The `key not in self._data` check and the assignment happen inside the
-same lock, so the return value is accurate under concurrency.
+`kvs_store_set()` validates outside the mutex, then locks, calls
+`kvs_map_set()`, and unlocks. The `created` flag is computed inside the same
+critical section, so two concurrent writers cannot both report “created” for the
+same key.
 
-`snapshot()` is the most important method for the project:
+`kvs_store_snapshot()` clones the map under the mutex. The clone is the
+point-in-time guarantee.
 
-```python
-with self._lock:
-    return dict(self._data)
-```
+`kvs_store_replace_all()` is the restore commit. It first builds a **private**
+clean map from the incoming entries, validating every key and value. Only after
+the whole map is clean does it lock the store, swap the `KvMap` structures, and
+unlock. It then frees the old map outside the lock. A validation failure frees
+the private map and leaves the live map untouched.
 
-The lock guarantees that no writer can modify the dictionary while the copy is
-being built. The copy is independent: later writes do not appear inside it. The
-lock is released immediately after the copy; encoding and disk I/O happen
-outside it.
-
-`replace_all()` validates the whole incoming dictionary **before** taking the
-lock, then swaps the reference:
-
-```python
-with self._lock:
-    self._data = clean
-```
-
-A failed validation raises before the swap, so live data is unchanged.
+`kvs_store_items_sorted()` copies entries under the mutex, releases it, then
+sorts the copy with `qsort`. The comparator is case-insensitive for ASCII and
+falls back to byte comparison for ties. Sorting outside the lock keeps the
+dashboard responsive.
 
 **If asked “why not use a reader–writer lock?”**  
-The critical sections are tiny (dictionary operations). One lock is easier to
-reason about and avoids writer starvation or a custom implementation bug. The
-project does not have a read-heavy workload that would justify the complexity.
+The critical sections are tiny (a hash lookup or a pointer swap). One mutex is
+easier to reason about and avoids writer starvation or a custom implementation
+bug. The project does not have a read-heavy workload that would justify the
+complexity.
 
-**If asked “doesn’t the GIL make the lock unnecessary?”**  
-No. The GIL guarantees that only one thread executes Python bytecode at a time,
-but a compound operation such as “check if key exists, then insert” can still be
-interleaved between bytecodes. The lock makes the operation atomic at the
-application level. It also documents the invariant.
+**If asked “why validate twice on restore?”**  
+`kvs_snapshot_decode()` validates the file, and `kvs_store_replace_all()`
+validates the map it is about to install. The second check is a defensive
+boundary: even if another code path builds a map with invalid entries, the store
+will not accept it. The cost is O(n) and only happens on restore.
 
-### 5.2 `kvstore/snapshot.py` — the format
+### 5.4 `src/utf8.c/.h` — text validation
 
-**What it owns:** bytes, checksum, file naming, atomic write, safe restore.
+The project stores text as UTF-8 bytes. `kvs_utf8_validate()` walks the byte
+sequence and rejects:
 
-Header struct:
+- stray continuation bytes
+- overlong encodings
+- surrogate code points
+- code points above U+10FFFF
+- truncated sequences
 
-```python
-_HEADER = struct.Struct(">4sB3xI")
-_ENTRY_HEADER = struct.Struct(">HI")
+`kvs_utf8_decode()` returns one code point and the number of bytes used. The key
+validator uses it to reject control characters. `kvs_utf8_all_whitespace()` is
+used to reject keys such as `"   "`.
+
+**If asked “why not just check for ASCII?”**  
+The dashboard and API are expected to handle Arabic and emoji. The tests include
+Arabic keys and values and an emoji value. Rejecting non-ASCII would make the
+project less useful and would not match the documented API.
+
+### 5.5 `src/sha256.c/.h` — the checksum
+
+This is a direct FIPS 180-4 SHA-256 implementation: message schedule, compression
+function, and a streaming context. It is exercised by the snapshot round-trip,
+corruption, and truncation tests, and follows the FIPS 180-4 definition.
+
+The snapshot code hashes the body once and compares the 32-byte digest with a
+byte-by-byte XOR accumulation:
+
+```c
+difference |= digest[i] ^ stored[i];
 ```
 
-`>` means big-endian. `4s` is the magic, `B` is the version, `3x` is padding,
-`I` is the entry count. Each entry has a 2-byte key length and a 4-byte value
-length. Big-endian is a network byte order convention; it makes the format
-independent of the machine's native endianness.
-
-`encode_snapshot()`:
-
-1. validates the dictionary and the entry count;
-2. sorts keys for deterministic output;
-3. packs the header;
-4. packs each entry header and its UTF-8 bytes;
-5. hashes the body and appends the 32-byte digest.
-
-`decode_snapshot()`:
-
-1. checks the minimum size;
-2. splits the last 32 bytes;
-3. compares SHA-256 with `hmac.compare_digest`;
-4. unpacks and validates magic/version/count;
-5. walks entries with an explicit offset;
-6. bounds-checks every length before slicing;
-7. decodes UTF-8 and validates each key/value;
-8. rejects duplicates and trailing bytes;
-9. returns a new dictionary.
-
-Why `hmac.compare_digest` instead of `==`? It compares in constant time, which
-is the correct habit for digest comparison. In this local project the timing
-attack is not realistic, but the code is demonstrating the right pattern.
-
-Why check the checksum before parsing lengths? If a length field is corrupted,
-using it before verification could cause a huge slice, an allocation, or a
-misleading error. The checksum is the cheapest complete integrity gate.
+This avoids an early exit on the first differing byte. In a local project the
+timing difference is not a realistic attack, but the pattern is correct and easy
+to explain.
 
 **If asked “why SHA-256 and not CRC32?”**  
-CRC32 is enough for accidental bit flips and is smaller/faster. SHA-256 is in
-the standard library, has a strong name recognition, and is simple to use. The
-trade-off is a 32-byte trailer instead of 4 bytes. At this project's scale, the
-cost is irrelevant.
+CRC32 is enough for accidental bit flips and is smaller/faster. SHA-256 has a
+standard definition, is available in the project without a dependency, and has
+no collision concerns at this scale. The trade-off is a 32-byte trailer instead
+of 4 bytes. At this project's scale, the cost is irrelevant.
 
 **If asked “does the checksum cover the checksum?”**  
 No. It covers the header and all entries. The trailer is the digest itself.
@@ -190,45 +250,111 @@ No. It covers the header and all entries. The trailer is the digest itself.
 Yes, and recompute the checksum. It is not a MAC or signature. The threat model
 is accidental corruption, not malicious tampering.
 
-### 5.3 `write_snapshot_file()` — the atomic writer
+### 5.6 `src/snapshot.c` — the format
+
+**What it owns:** bytes, checksum, file naming, manager operations, safe restore.
+
+Header layout:
+
+```text
+offset 0   4 bytes   'K','V','S','N'
+offset 4   1 byte    version = 1
+offset 5   3 bytes   zero padding
+offset 8   4 bytes   entry count, big-endian
+offset 12  ...       entries
+last 32    ...       SHA-256 of everything before
+```
+
+Each entry:
+
+```text
+2 bytes  key length, big-endian
+4 bytes  value length, big-endian
+N bytes  key
+M bytes  value
+```
+
+`kvs_snapshot_encode()`:
+
+1. checks the entry count against `KVS_MAX_ENTRIES`;
+2. validates every entry;
+3. collects pointers and sorts them by key bytes;
+4. computes the total size with overflow checks;
+5. writes the header;
+6. writes each entry header and its bytes;
+7. hashes the body and appends the digest.
+
+`kvs_snapshot_decode()`:
+
+1. checks the minimum size;
+2. splits the last 32 bytes;
+3. compares SHA-256;
+4. checks magic, version, and entry count;
+5. walks entries with an explicit offset;
+6. bounds-checks every length before reading;
+7. validates UTF-8 and the store's key/value rules;
+8. rejects duplicates and trailing bytes;
+9. returns a new map.
+
+Why check the checksum before parsing lengths? If a length field is corrupted,
+using it before verification could cause a huge allocation or a misleading
+error. The checksum is the cheapest complete integrity gate.
+
+Why sort keys? Deterministic output makes tests stable, makes two equal stores
+produce equal files, and makes the format easier to inspect.
+
+**If asked “why big-endian?”**  
+It is the network byte order convention and makes the format independent of the
+machine's native endianness. The code reads and writes each byte explicitly, so
+there is no `struct` padding or alignment dependency.
+
+**If asked “what if the entry count is huge?”**  
+The decoder rejects counts above 100,000 before allocating anything. The encoder
+also rejects maps above that limit. A corrupted count cannot cause an unbounded
+allocation.
+
+### 5.7 `src/platform.c` — the atomic writer
+
+This is the file the doctor should see for the operating-system content.
 
 The critical sequence:
 
-```python
-temp_path = path.with_name(path.name + TEMP_SUFFIX)
+```c
+file = fopen(temporary, "wb");
+if (fwrite(data, 1, length, file) != length) { ... }
+if (fflush(file) != 0) { ... }
+if (fsync_file(file) != 0) { ... }
+if (fclose(file) != 0) { ... }
 
-with open(temp_path, "wb") as handle:
-    handle.write(data)
-    handle.flush()
-    os.fsync(handle.fileno())
+/* Windows: MoveFileExA(temp, final, REPLACE_EXISTING | WRITE_THROUGH) */
+/* POSIX:   rename(temp, final) */
 
-os.replace(temp_path, path)
-_fsync_directory(path.parent)
+kvs_platform_fsync_dir(directory, err);
 ```
 
-Why `with`? It closes the file even if `write` or `fsync` fails.
+`fsync_file()` is `_commit(_fileno(file))` on Windows and `fsync(fileno(file))`
+on POSIX. `fclose()` is checked because a delayed write error can be reported at
+close time.
 
-Why `flush()` before `fsync()`? Python's file object has its own buffer. `fsync`
-works on the descriptor, so the data must be pushed from the Python buffer to the
-operating system first.
+Why `fflush()` before `fsync()`? The C standard library has its own buffer.
+`fsync` works on the descriptor, so the data must be pushed from the stdio
+buffer to the operating system first.
 
-Why `os.replace` rather than `os.rename`? `os.replace` is the cross-platform
-spelling of an atomic rename, and it can replace an existing destination on both
-POSIX and Windows. Here each snapshot has a unique name, so the target normally
-does not exist; the guarantee we rely on is that the final name appears only
-after a complete file has been fsynced.
+Why `rename` rather than opening the final path? The final path is never opened
+for writing. It appears only after a complete, synchronised temp file exists.
+That is the central safety property.
 
 Why same directory? A rename across filesystems is not atomic; the OS may
 implement it as copy + delete. Keeping the temp file beside the target avoids
 that.
 
-Why catch `OSError` and unlink the temp? A failed snapshot should not leave a
-misleading partial file. The cleanup is best-effort; if unlink also fails, the
-startup cleanup catches it later.
+Why remove the temp on failure? A failed snapshot should not leave a misleading
+partial file. The cleanup is best-effort; if removal also fails, the startup
+cleanup catches it later.
 
 **If asked “what if the process dies between write and rename?”**  
-The old snapshot is untouched. A `.tmp` file may remain; `SnapshotManager`
-deletes `*.tmp` on startup. It is never treated as a valid snapshot.
+The old snapshot is untouched. A `.tmp` file may remain; the manager deletes
+`*.tmp` on startup. It is never treated as a valid snapshot.
 
 **If asked “what if the process dies after rename?”**  
 The new file is complete because `fsync` completed before the rename. Older
@@ -240,86 +366,139 @@ safe: older snapshots remain, and if the new name exists it is a complete file.
 There is never a half-file. On Windows, the directory `fsync` is skipped, which
 is documented.
 
-### 5.4 `SnapshotManager` — names, locks, and restore
+### 5.8 `kvs_snapshot_manager_*` — names, locks, and restore
 
-`_path_for()` rejects anything that is not a plain file name ending in `.kvs`:
+`snapshot_name_valid()` rejects anything that is not a plain file name ending in
+`.kvs`:
 
-```python
-or Path(name).name != name
-or not name.endswith(SNAPSHOT_SUFFIX)
+```c
+strchr(name, '/') != NULL ||
+strchr(name, '\\') != NULL ||
+strchr(name, ':') != NULL ||      /* Windows drive or stream */
+!kvs_ends_with(name, ".kvs")
 ```
 
-`Path(name).name != name` rejects `../x.kvs`, `sub/x.kvs`, and absolute paths.
-The resolved parent check is a second layer of defense.
+It also rejects the bare suffix `.kvs`, `.` and `..`. This prevents path
+traversal and Windows-specific escapes.
 
 `create()`:
 
-- takes the manager lock;
-- copies the store;
+- takes the manager mutex;
+- clones the store;
 - generates a UTC timestamp name;
 - writes atomically;
+- reads the final size and modification time;
 - returns metadata.
 
-The manager lock serializes create and restore. It is separate from the store
-lock: the store lock protects the dictionary, the manager lock protects the
-snapshot operation and directory.
+The manager mutex serialises create and restore. It is separate from the store
+mutex: the store mutex protects the map, the manager mutex protects the snapshot
+operation and directory.
 
 `restore()`:
 
-- takes the manager lock;
+- takes the manager mutex;
 - validates the name;
-- checks that the file exists;
+- checks that the path is a regular file;
 - reads and fully parses it;
-- calls `store.replace_all()`;
+- calls `kvs_store_replace_all()`;
 - returns metadata.
 
 The live store is not touched until `replace_all()`; if reading or parsing fails,
-the exception propagates and the live store remains exactly as it was.
+the error propagates and the live store remains exactly as it was.
 
-**If asked “why not hold the store lock during restore?”**  
-Validation can take time proportional to the file size. Holding the store lock
-would block every read and write. The code validates into a new dictionary and
-swaps only at the end. A write that occurs during validation is overwritten by
-the snapshot at the swap; that is the documented semantics of a rollback.
+`list()` reads only the 12-byte header to fill the dashboard. The full checksum
+is verified on restore. It sorts by parsed timestamp and collision counter, with
+the file modification time as a fallback for names that do not match the pattern.
 
-`list()` reads only the 12-byte header (`read_entry_count`) so the dashboard does
-not hash every file. The full checksum is verified on restore.
+**If asked “why not hold the store mutex during restore?”**  
+Validation can take time proportional to the file size. Holding the store mutex
+would block every read and write. The code validates into a new map and swaps
+only at the end. A write that occurs during validation is overwritten by the
+snapshot at the swap; that is the documented semantics of a rollback.
 
-### 5.5 `kvstore/server.py` — the API
+**If asked “why parse the name instead of trusting the modification time?”**  
+The name is generated by our own code and contains a UTC timestamp with
+microseconds. Sorting by name is stable and independent of filesystem timestamp
+resolution. Modification time is only a fallback for files copied in manually.
 
-The server is a `ThreadingHTTPServer`; each request gets a thread. `create_server`
-attaches the store, manager, and start time to the server object, so the handler
-can access them through `self.server`.
+### 5.9 `src/json.c/.h` — the request body parser
+
+The API accepts a small JSON object: string fields, plus ignored nested values.
+The parser is bounded by the body length and does not use recursion without a
+limit.
+
+It supports:
+
+- object keys and string values
+- standard escapes (`\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`)
+- `\uXXXX` escapes, including surrogate pairs
+- nested objects/arrays/numbers/literals, which are skipped for fields we do not
+  use
+- duplicate keys, where the last value wins
+
+It rejects:
+
+- truncated input
+- trailing garbage
+- malformed escapes
+- lone surrogates
+- invalid UTF-8
+- control characters inside strings
+
+`kvs_json_append_string()` escapes output strings. It emits `\"`, `\\`, and
+control characters as `\u00XX`, and passes valid UTF-8 through unchanged. This is
+what keeps the dashboard safe when a value contains quotes or angle brackets.
+
+**If asked “why not accept arbitrary JSON?”**  
+The API only needs a few string fields. A smaller grammar is easier to validate
+and has fewer edge cases. Nested values are skipped so a client can send extra
+metadata without breaking the request.
+
+**If asked “why is the last duplicate key used?”**  
+That matches common JSON parser behaviour and is documented in the tests. The
+important point is that the parser is deterministic, not that it rejects every
+ambiguous document.
+
+### 5.10 `src/server.c/.h` — the API
+
+The server is a hand-written HTTP/1.1 implementation. A listener thread accepts
+connections; each connection gets a worker thread. The request parser enforces:
+
+- request line and header size (16 KiB)
+- `Content-Length` body size (2 MiB)
+- exact body read
+- method/path parsing
+- URL decoding for keys
 
 Routing is explicit:
 
-```python
-if path == "/api/entries":
-    ...
+```c
+if (strcmp(path, "/api/health") == 0) { ... }
+if (strcmp(path, "/api/status") == 0) { ... }
+...
 ```
 
 No framework, no hidden magic. A reader can see every route in one file.
 
-`_dispatch()` is the error boundary. Core code raises domain exceptions; the
-server maps them to HTTP:
+The error boundary maps project errors to HTTP:
 
-- `ValidationError` → 400
-- `KeyNotFound` / `SnapshotNotFound` → 404
-- `SnapshotCorrupt` → 422
-- `SnapshotWriteError` / `SnapshotError` → 500
+- `KVS_ERR_VALIDATION` → 400
+- `KVS_ERR_NOT_FOUND` → 404
+- `KVS_ERR_CORRUPT` → 422
+- `KVS_ERR_WRITE` → 500 `snapshot_write_error`
+- `KVS_ERR_IO` → 500 `snapshot_error`
+- unexpected → 500 `internal_error`
 
-Unexpected exceptions are logged with a traceback on the server and returned as
-a generic 500, so internals are not leaked to the client.
-
-Static serving uses a fixed dict of allowed files. There is no generic
+Static serving uses a fixed allow-list of dashboard files. There is no generic
 “serve any path under the project” handler, which avoids directory traversal.
 The dashboard gets a Content-Security-Policy that allows only same-origin scripts
 and styles.
 
-**If asked “why not Flask?”**  
-The project is a systems-programming exercise; the standard library keeps the
-dependency count at zero and makes the HTTP layer visible. Flask would be fine
-in production, but it would hide the request/response mechanics we are studying.
+**If asked “why not a web framework?”**  
+The project is a systems-programming exercise; the standard library and raw
+sockets keep the dependency count at zero and make the HTTP layer visible. A
+framework would be fine in production, but it would hide the request/response
+mechanics we are studying.
 
 **If asked “is the API secure?”**  
 It binds to localhost by default, has no authentication, no TLS, and no CORS
@@ -327,7 +506,7 @@ opening. It is a local demo, not a public service. The input limits and path
 checks defend against malformed local requests; they are not a substitute for
 authentication.
 
-### 5.6 `kvstore/web/app.js` — the dashboard
+### 5.11 `web/app.js` — the dashboard
 
 The dashboard is a client of the API, not a second implementation. It:
 
@@ -339,22 +518,35 @@ The dashboard is a client of the API, not a second implementation. It:
 
 Why `textContent` instead of `innerHTML`? A value such as
 `<img src=x onerror=...>` is data, not markup. `textContent` escapes it. This is
-the simplest defense against stored XSS.
+the simplest defence against stored XSS.
 
 The snapshot list uses the `valid` flag from the server. If the header is
 unreadable, the restore button is disabled. The server still performs full
 checksum validation on every restore.
 
-### 5.7 `kvstore/cli.py` — the terminal client
+### 5.12 `src/cli.c` — the terminal client
 
-The CLI splits commands with `shlex`, so quoted values work:
+The CLI parses a line into tokens, supports single and double quotes, and calls
+the same `KvStore` and `KvSnapshotManager`:
 
 ```text
 set greeting "hello from the CLI"
 ```
 
-It calls the same `KVStore` and `SnapshotManager`; there is no duplicate storage
-logic. It is useful for a projector demo and for testing the core without HTTP.
+There is no duplicate storage logic. It is useful for a projector demo and for
+testing the core without HTTP.
+
+### 5.13 `src/main.c` — startup and options
+
+`main()` chooses `serve`, `cli`, `version`, or `help`. Serve options are parsed
+with explicit string comparisons and range checks. `--port 0` lets the operating
+system choose a free port, which the tests use. `--demo` seeds six sample
+entries only when they are absent. `--load-latest` restores before the server
+starts.
+
+The server prints its data directory, entry count, snapshot count, and dashboard
+URL before blocking in `kvs_server_serve()`. A Ctrl+C handler sets a stop flag,
+closes the listener, and lets the process shut down cleanly.
 
 ---
 
@@ -362,323 +554,278 @@ logic. It is useful for a projector demo and for testing the core without HTTP.
 
 | Shared resource | Lock | Held during disk I/O? |
 | --- | --- | --- |
-| `KVStore._data` | `KVStore._lock` | No |
-| Snapshot create/restore sequence | `SnapshotManager._lock` | Yes (intentionally serialized) |
-| HTTP request parsing | none (per-request thread) | No |
+| `KvStore.map` | `KvStore.lock` | No |
+| Snapshot create/restore sequence | `KvSnapshotManager.lock` | Yes (intentionally serialised) |
+| HTTP request parsing | none (per-connection thread) | No |
+| Server log output | `KvsServer.log_lock` | No |
+| Active connection count | `KvsServer.connection_lock` | No |
 
-Two snapshots at once:
+Two snapshots at once: the manager mutex serialises them, so each gets a unique
+name and a complete file. A snapshot and a write: the clone takes the store
+mutex briefly, then the writer can continue while the file is encoded. A restore
+and a write: the restore validates outside the store mutex; the final swap is
+atomic. Writes that complete during validation are rolled back by the swap, which
+is the documented restore semantics.
+
+**If asked “can the server deadlock?”**  
+The lock order is always manager → store, and no code takes the store mutex and
+then the manager mutex. The store mutex is released before any file I/O. The
+connection count uses a separate mutex and never nests with the store mutex.
+
+---
+
+## 7. The file format on one page
 
 ```text
-Thread A: manager lock acquired -> copy -> write -> rename -> release
-Thread B: waits -> copy -> write -> rename -> release
++--------------------------------------------------------------+
+| 'K' 'V' 'S' 'N' | 01 | 00 00 00 | entry count (4 bytes BE)   |
++--------------------------------------------------------------+
+| key length (2 BE) | value length (4 BE) | key | value       |
+| key length (2 BE) | value length (4 BE) | key | value       |
+| ...                                                          |
++--------------------------------------------------------------+
+| SHA-256 of every byte above (32 bytes)                       |
++--------------------------------------------------------------+
 ```
 
-A write during a snapshot:
+The reader checks the checksum first. Then it checks magic, version, count, and
+each entry's lengths. It rejects duplicate keys and trailing bytes. The result is
+a new `KvMap`; the live store is not touched until the swap.
+
+---
+
+## 8. The atomic write protocol on one page
 
 ```text
-Snapshot thread: store lock -> copy -> release -> encode/write
-Writer thread:   waits for store lock only during copy, then writes freely
+1. clone the map under the store mutex
+2. encode the clone into a byte buffer
+3. fopen("snap-....kvs.tmp", "wb") in the snapshot directory
+4. fwrite + fflush
+5. fsync(file) on POSIX / _commit(file) on Windows
+6. fclose and check the result
+7. rename(temp, final) / MoveFileEx(temp, final)
+8. fsync(directory) on POSIX
 ```
 
-The snapshot contains the state at the moment of the copy, not the state at the
-moment the file is renamed. That is the correct meaning of a point-in-time
-snapshot.
+Failure at any step removes the temp file and returns an error. The old
+snapshots are never opened for writing. The final name appears only after a
+complete, synchronised file exists.
 
-A write during restore:
+---
+
+## 9. The restore protocol on one page
 
 ```text
-Restore thread: read/validate into new dict (no store lock)
-Writer thread:  normal write to current dict
-Restore thread: store lock -> swap reference -> release
+1. validate the file name (plain name, .kvs suffix, no separators)
+2. confirm it is a regular file
+3. read the entire file
+4. verify SHA-256
+5. check magic, version, entry count
+6. bounds-check each entry header and payload
+7. validate UTF-8 and key/value limits
+8. reject duplicate keys and trailing bytes
+9. build a new KvMap
+10. lock the store, swap the map, unlock, free the old map
 ```
 
-The write during validation is lost: the swap replaces the whole dictionary. The
-GUI confirmation warns that restore is a rollback. This is a deliberate
-semantic choice, not a race bug.
+Any failure before step 10 leaves the live map exactly as it was.
 
 ---
 
-## 7. Crash timeline
+## 10. Thirty likely questions
 
-| Time | Action | Disk after a crash |
-| --- | --- | --- |
-| T1 | Older snapshots exist | Older snapshots valid |
-| T2 | Temp file created and partially written | Older valid; temp partial (cleaned later) |
-| T3 | Temp fully written, `fsync` done | Older valid; temp complete (cleaned later) |
-| T4 | `os.replace` done | New snapshot name valid; older snapshots remain |
-| T5 | Directory `fsync` done | New directory entry durable |
-| T6 | Response sent | New snapshot listed |
+1. **What is the project in one sentence?**  
+   An in-memory key–value store in C whose durability comes from atomic,
+   checksummed snapshot files.
 
-The important invariant: **at no point is the final name a partially written
-file.** The final name is only ever created by the atomic rename of a complete,
-fsynced temp file.
+2. **Why C?**  
+   The assignment requires it, and it exposes the operating-system primitives:
+   memory, file descriptors, `fsync`, rename, threads, and sockets.
 
----
+3. **Why a hash map?**  
+   Average O(1) lookup and update, simple to implement, and easy to clone for a
+   consistent snapshot.
 
-## 8. Why the restore validation order matters
+4. **Why FNV-1a?**  
+   Fast, small, and sufficient for in-memory bucket selection. SHA-256 is used
+   for integrity, not bucket selection.
 
-A tempting implementation is:
+5. **What happens on a hash collision?**  
+   Entries chain in the same bucket. Lookup compares hash, length, and bytes, so
+   the correct entry is still found.
 
-```python
-with open(path, "rb") as f:
-    store.clear()
-    for each entry:
-        store.set(...)
-```
+6. **Why a mutex instead of atomics?**  
+   The operations are compound (lookup + insert + count update). A mutex makes
+   the whole operation atomic and is easier to prove correct.
 
-This is wrong. If the file is corrupt halfway through, the live store has already
-been cleared or partially overwritten. The project instead:
+7. **Why clone the map for a snapshot?**  
+   To get a consistent point in time without holding the store mutex during
+   encoding and disk I/O.
 
-1. reads the whole file;
-2. verifies the checksum;
-3. parses into a **separate** dictionary;
-4. validates every key/value;
-5. swaps the reference under the lock.
+8. **Why not hold the store mutex for the whole snapshot?**  
+   It would block every read and write while the file is written. The clone is
+   O(n), the disk write is much slower.
 
-The live state is a single pointer swap, so it cannot be half-old and half-new.
+9. **Why a temp file?**  
+   Writing directly to the final name would destroy the old snapshot if the
+   process crashed halfway through.
 
----
+10. **Why the same directory?**  
+    Rename is atomic only within one filesystem. A cross-filesystem rename may be
+    implemented as copy + delete.
 
-## 9. Windows versus Linux
+11. **Why `fsync` the file before rename?**  
+    To ensure the new file's contents are on stable storage before the name is
+    published.
 
-| Topic | Linux/macOS | Windows |
-| --- | --- | --- |
-| `os.replace` | Atomic `rename(2)` on one filesystem | Atomic replace on one volume (NTFS) |
-| File `fsync` | Supported | Supported |
-| Directory `fsync` | Supported via a directory descriptor | Not supported; code skips it |
-| Path separator | `/` | `\`; `Path` handles both |
-| Tests | CI on Ubuntu | Local + CI on Windows |
+12. **Why `fsync` the directory on POSIX?**  
+    To make the rename itself durable across a power loss.
 
-Be honest about the difference: the protocol is strongest on POSIX. On Windows,
-the file contents are fsynced and the rename is atomic, but the directory entry
-may not survive a sudden power loss with the same guarantee.
+13. **What happens on Windows?**  
+    `_commit` synchronises the file; `MoveFileExA` with `MOVEFILE_WRITE_THROUGH`
+    publishes the name. Directory `fsync` is not available, so that step is
+    skipped and documented.
 
----
+14. **What if the disk is full?**  
+    The write or `fsync` fails, the temp file is removed, the old snapshot and
+    live store remain, and the API returns 500.
 
-## 10. Thirty viva questions
+15. **What if the process crashes mid-write?**  
+    The old snapshot remains. A `.tmp` file may remain and is removed on the next
+    manager startup.
 
-**1. What is the project in one sentence?**  
-An in-memory key–value store that persists through checksummed, atomically
-written snapshots.
+16. **What if the process crashes during rename?**  
+    The filesystem guarantees the final name is either absent or points to a
+    complete file. There is no half-renamed state.
 
-**2. Why not write every change to disk?**  
-That would be a different durability model (write-ahead logging). Snapshots
-batch changes and keep the write path fast; the assignment focuses on atomic
-file replacement.
+17. **Why SHA-256?**  
+    It detects accidental corruption with a standard, well-understood algorithm.
+    It is not a signature.
 
-**3. What does “snapshot” mean here?**  
-A complete copy of the store at one point in time, stored in one `.kvs` file.
+18. **Why verify the checksum before parsing?**  
+    Corrupted length fields must not be trusted. The checksum rejects the file
+    before any length is used.
 
-**4. What is the in-memory data structure?**  
-A Python `dict[str, str]` protected by `threading.Lock`.
+19. **What stops a huge allocation from a corrupt count?**  
+    The decoder rejects counts above 100,000 before allocating the map.
 
-**5. Why one lock?**  
-Small critical sections; simple correctness; disk I/O outside the lock.
+20. **What stops a length from reading past the file?**  
+    Every entry length is checked against the remaining body size before the
+    pointer advances.
 
-**6. Why is a copy made before serialization?**  
-To get a consistent point-in-time view without blocking writers during I/O.
+21. **Why reject duplicate keys?**  
+    A valid snapshot is produced from a map, which cannot contain duplicates.
+    Rejecting them makes the format unambiguous.
 
-**7. What does `os.replace` do?**  
-Atomically replaces the destination directory entry with the temp file on the
-same filesystem.
+22. **Why reject trailing bytes?**  
+    They indicate a malformed or concatenated file. The format defines exactly
+    one snapshot per file.
 
-**8. Why does the temp file live beside the target?**  
-Cross-filesystem rename is not atomic.
+23. **Why build a new map on restore?**  
+    To avoid partial mutation of live state if parsing fails. The old map is
+    freed only after the swap.
 
-**9. Why `fsync` the file before rename?**  
-So the new file's contents are durable before the name points to it.
+24. **Is restore a merge?**  
+    No. It is a rollback: the live state becomes exactly the snapshot state.
 
-**10. Why `fsync` the directory?**  
-To make the rename itself durable on POSIX.
+25. **What happens to writes during restore validation?**  
+    They are discarded by the final swap. That is the documented semantics of
+    “replace the live state with this snapshot.”
 
-**11. What happens if `fsync` fails?**  
-The temp is removed, a `SnapshotWriteError` is raised, the old snapshot and live
-store remain intact.
+26. **Why validate names instead of using the path directly?**  
+    To prevent `../`, absolute paths, Windows drive letters, and alternate data
+    streams from escaping the snapshot directory.
 
-**12. What happens if rename fails?**  
-Same as above: temp cleaned, old snapshot intact, 500 response.
+27. **Why is the HTTP server hand-written?**  
+    To keep the dependency count at zero and make request parsing, limits, and
+    error mapping visible. It is not a general-purpose server.
 
-**13. What happens if the process crashes mid-write?**  
-A `.tmp` file may remain; startup cleanup removes it; the old snapshot is valid.
+28. **How is the dashboard protected from XSS?**  
+    User values are inserted with `textContent`, not `innerHTML`, and the server
+    sets a restrictive Content-Security-Policy.
 
-**14. What is in the 12-byte header?**  
-Magic `KVSN`, version, 3 bytes padding, 4-byte entry count.
+29. **What do the failure tests actually prove?**  
+    That injected write/fsync/rename/read failures leave the previous snapshot
+    bytes and the live store unchanged, and that concurrent creates are
+    serialised and valid.
 
-**15. Why big-endian?**  
-A fixed, machine-independent byte order for the format.
-
-**16. Why length-prefix entries?**  
-The reader can find the next entry and bounds-check before reading.
-
-**17. Why SHA-256?**  
-Reliable corruption detection with a standard-library implementation.
-
-**18. Does the checksum prevent tampering?**  
-No. It detects accidental corruption; an attacker can recompute it.
-
-**19. Why verify the checksum before parsing?**  
-Corrupted lengths must not be trusted.
-
-**20. Why build a new dictionary on restore?**  
-So a validation failure cannot partially mutate live data.
-
-**21. What does a failed restore do to live data?**  
-Nothing. The swap happens only after full validation.
-
-**22. Why is restore a rollback, not a merge?**  
-It replaces the complete state with the snapshot's state.
-
-**23. What happens to writes during restore validation?**  
-They are discarded by the swap, because restore replaces the whole dictionary.
-Restore is a deliberate rollback. The confirmation warns the user.
-
-**24. Are two snapshots safe at the same time?**  
-Yes. The manager lock serializes them, and both files are complete.
-
-**25. What is a stale temp file?**  
-A `.tmp` left by a crash; it is never a valid snapshot and is deleted at startup.
-
-**26. How is path traversal prevented?**  
-Only plain names ending in `.kvs` are accepted; `Path(name).name == name` and the
-resolved parent must equal the snapshot directory.
-
-**27. What are the size limits?**  
-Key 1–256 UTF-8 bytes, value 0–64 KiB, 100,000 entries per snapshot.
-
-**28. What is the API error model?**  
-JSON `{"ok": false, "error": {"code", "message"}}` with 400/404/422/500 mapping.
-
-**29. Why Python?**  
-It exposes the OS operations directly (`os.fsync`, `os.replace`, descriptors) and
-keeps the code short enough to defend; the design ports to C or Go.
-
-**30. What would you improve next?**  
-Retention policy, automatic snapshots, append-only log + compaction, encryption,
-and a true power-loss test harness.
+30. **What do the tests not prove?**  
+    They do not physically cut power. True power-loss testing needs a
+    fault-injecting filesystem or hardware. The protocol follows the documented
+    ordering rules, but that empirical test is outside the project scope.
 
 ---
 
-## 11. Whiteboard plan
+## 11. Live modifications you can make
 
-If asked to explain on a whiteboard, draw five boxes:
+If the doctor asks you to extend the code, these are small, safe changes:
 
-```text
-[Browser] --JSON--> [HTTP API] --> [KVStore: dict + lock]
-                                      |
-                                      | copy
-                                      v
-                               [SnapshotManager]
-                                      |
-                         temp -> fsync -> rename -> fsync(dir)
-                                      |
-                                      v
-                                [snap-*.kvs]
-```
+1. **Add a `count` command to the CLI.** Call `kvs_store_count()` and print the
+   result. It needs no new storage logic.
+2. **Add a `--version` flag to serve.** It already exists as
+   `kv-snapshot version`; add a branch in `parse_serve_options()`.
+3. **Change the value limit.** Update `KVS_MAX_VALUE_BYTES` in `store.h` and the
+   corresponding test boundary. The format already stores a 4-byte length.
+4. **Add a new API field.** For example, return `"created_at"` in
+   `/api/status`; format it with the existing UTC helper.
+5. **Add a `DELETE /api/snapshots/{name}` route.** Validate the name with the
+   existing `snapshot_name_valid()` logic, remove the file, and return JSON. Be
+   explicit that deletion is not part of the original contract.
+6. **Add a snapshot retention policy.** After a successful create, list files and
+   remove the oldest beyond N. Do it under the manager mutex.
+7. **Add a second checksum algorithm.** Put it behind a format version 2; never
+   change the meaning of version 1 files.
+8. **Add a test for a new failure hook.** Follow the pattern in
+   `tests/test_failure.c`: set the environment variable, call the operation,
+   assert the error, clear the variable, and assert the old state is intact.
 
-Then write the restore arrow in the opposite direction and say:
-
-> Read all -> verify checksum -> parse into a new dict -> swap under lock.
-
-Finally write the failure rule:
-
-> No swap until validation succeeds; no final file until the temp is complete.
-
-That is enough to carry the discussion.
-
----
-
-## 12. Small live modifications you can make
-
-If the doctor asks you to extend the project, these are safe, local changes.
-
-### A. Increase the maximum value size
-
-`kvstore/store.py`:
-
-```python
-MAX_VALUE_BYTES = 128 * 1024
-```
-
-Also update the GUI counter in `kvstore/web/app.js` (`MAX_VALUE_BYTES`) and the
-tests that use the limit. Explain that the file format's 4-byte length field can
-represent the larger value; only the application policy changes.
-
-### B. Change the snapshot prefix
-
-`kvstore/snapshot.py`, `_new_name()`:
-
-```python
-name = f"backup-{stamp}{SNAPSHOT_SUFFIX}"
-```
-
-The format does not care about the prefix. The manager's `_path_for()` only
-requires a plain `.kvs` name.
-
-### C. Remove the directory `fsync` on Windows (already handled)
-
-Point at `_fsync_directory()` and explain the `os.name != "posix"` early return.
-
-### D. Add a `created_by` field
-
-That is a format change, so it requires a version bump. Explain why: old readers
-must reject a new version rather than misinterpret bytes. Add the field to the
-header, bump `VERSION` to 2, update encode/decode and tests. This is a good answer
-to “how would you evolve the format safely?”
-
-### E. Add a `GET /api/snapshots/{name}` endpoint
-
-It would call `manager._path_for(name)` and `read_snapshot_file`, then return the
-entries. Point out that exposing `_path_for` through a public method would be
-cleaner than calling a private method from the API.
-
-### F. Add snapshot retention
-
-In `SnapshotManager.create()`, after a successful write, list files and delete
-all but the newest N. Emphasize that deletion is not atomic with creation; a
-failure to delete should not fail the snapshot.
+Do not make a live change that weakens the ordering: never write directly to the
+final snapshot name, and never skip validation before the swap.
 
 ---
 
-## 13. Common traps to avoid in the discussion
+## 12. Demo path for the code discussion
 
-- **“The GIL makes it thread-safe.”** Wrong for compound operations. The lock is
-  the reason.
-- **“Rename makes the data durable.”** Rename makes the name change atomic; the
-  file must be fsynced first.
-- **“The checksum is security.”** It is integrity against accidents, not
-  authentication.
-- **“Snapshot happens on every write.”** No; it is explicit.
-- **“Restore merges.”** No; it replaces.
-- **“Python is slow, so the lock is unnecessary.”** Correctness is independent of
-  speed.
-- **“The temp file can be anywhere.”** Same filesystem, same directory.
-- **“A failed restore might leave half the data.”** The swap is after validation;
-  this is the central safety property.
+1. Open `src/hashmap.c` and show `KvEntry` and the lookup comparison.
+2. Open `src/store.c` and show validation, the mutex, and the clone.
+3. Open `src/snapshot.c` and show the header layout and `kvs_snapshot_encode()`.
+4. Open `src/platform.c` and show the write → flush → fsync → rename sequence.
+5. Open `src/snapshot.c` again and show `kvs_snapshot_decode()` bounds checks.
+6. Open `src/store.c` and show `kvs_store_replace_all()`.
+7. Open `src/server.c` and show one route and the error mapping.
+8. Open `tests/test_failure.c` and show one injected failure.
+9. Run `mingw32-make test` and point at the final assertion count.
 
 ---
 
-## 14. Phrases that sound precise
+## 13. Traps to avoid in the discussion
 
-Use these instead of vague wording:
-
-- “The snapshot is a **consistent point-in-time copy**, not a live view.”
-- “The final name is **never opened for writing**.”
-- “The temp file is **fsynced before the rename**.”
-- “The checksum is verified **before any entry is parsed**.”
-- “Live state changes by **one reference swap** after full validation.”
-- “Disk I/O happens **outside the store lock**.”
-- “The manager lock **serializes snapshot operations**.”
-- “A failed operation leaves **the previous valid state intact**.”
+- Do not say “the data is saved automatically.” A snapshot is explicit.
+- Do not say “rename is atomic everywhere.” It is atomic within one filesystem.
+- Do not say “the checksum is encryption.” It detects accidental corruption.
+- Do not say “the mutex makes the file write atomic.” The mutex protects memory;
+  the file protocol provides the durability guarantee.
+- Do not say “the snapshot is a backup.” It is a point-in-time copy in the same
+  directory; a real backup would be on another device.
+- Do not claim the tests prove power-loss safety. They prove the code handles
+  injected I/O errors and follows the intended ordering.
 
 ---
 
-## 15. If you only have five minutes
+## 14. Quick reference
 
-1. Open `store.py`, point at `snapshot()` and the lock.
-2. Open `snapshot.py`, point at `encode_snapshot()` and the checksum.
-3. Point at `write_snapshot_file()` and say the five steps.
-4. Point at `restore()` and say “validate, new dict, swap”.
-5. Run the corruption test and show the live data is unchanged.
-
-That is the core of the project. The dashboard and API are presentation layers
-around these five points.
+| Item | Value |
+| --- | --- |
+| Language | C99 |
+| Build | `mingw32-make` / `make` |
+| Binary | `kv-snapshot.exe` / `kv-snapshot` |
+| Dashboard | <http://127.0.0.1:8080> |
+| Snapshot magic | `KVSN` |
+| Format version | 1 |
+| Checksum | SHA-256, 32-byte trailer |
+| Key limit | 256 UTF-8 bytes |
+| Value limit | 64 KiB |
+| Entry limit | 100,000 per snapshot |
+| Tests | 78 functions, 1,114 assertions |
+| Test command | `mingw32-make test` |
+| Report | `docs/KV-Snapshot-Project-Report.pdf` |

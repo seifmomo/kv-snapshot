@@ -11,10 +11,10 @@
 | # | Member | Role | Main responsibility |
 | --- | --- | --- | --- |
 | 1 | **Seif Eldin Mohamed** | Team Lead / Integrator | Architecture, integration, core implementation, code review, final delivery |
-| 2 | [Member 2] | KV Store Developer | In-memory map, validation, thread safety, get/set/delete/list |
-| 3 | [Member 3] | Snapshot Writer | Serialization, temp file, `fsync`, atomic rename |
-| 4 | [Member 4] | Restore & Validation | Parsing, checksum verification, safe state swap |
-| 5 | [Member 5] | API Developer | REST endpoints, JSON validation, status/error codes |
+| 2 | [Member 2] | Store Developer | Hash map, validation, mutex protection, CRUD |
+| 3 | [Member 3] | Snapshot Writer | Binary encoding, temp file, `fsync`, atomic rename |
+| 4 | [Member 4] | Restore & Validation | Decoding, bounds checks, checksum, whole-state swap |
+| 5 | [Member 5] | API Developer | HTTP parser, routes, JSON validation, status/error codes |
 | 6 | [Member 6] | GUI Developer 1 | Layout, key/value table, add/edit/delete interactions |
 | 7 | [Member 7] | GUI Developer 2 | Snapshot/restore controls, status and error display |
 | 8 | [Member 8] | QA Lead | Test plan, edge cases, failure injection, demo rehearsal |
@@ -27,12 +27,14 @@ Every change should be reviewed by at least one other member before merging.
 
 | Area | Files | Evidence |
 | --- | --- | --- |
-| In-memory store | `kvstore/store.py` | `tests/test_store.py` |
-| Snapshot format/writer | `kvstore/snapshot.py` | `tests/test_snapshot.py` |
-| Restore and failures | `kvstore/snapshot.py` | `tests/test_failure_modes.py` |
-| REST API | `kvstore/server.py` | `tests/test_api.py` |
-| Dashboard | `kvstore/web/` | screenshot + demo |
-| CLI | `kvstore/cli.py` | demo script |
+| In-memory store | `src/store.c`, `src/hashmap.c` | `tests/test_store.c` |
+| Snapshot format/writer | `src/snapshot.c`, `src/platform.c` | `tests/test_snapshot.c` |
+| Restore and failures | `src/snapshot.c`, `src/store.c` | `tests/test_failure.c` |
+| JSON layer | `src/json.c` | `tests/test_json.c` |
+| REST API | `src/server.c` | `tests/test_api.c` |
+| Dashboard | `web/` | screenshot + demo |
+| CLI | `src/cli.c` | demo script |
+| Platform layer | `src/platform.c` | Windows and POSIX CI builds |
 | Documentation | `docs/` | report PDF, code guide, slides |
 | CI | `.github/workflows/ci.yml` | green Actions run |
 
@@ -67,17 +69,18 @@ that the team has not agreed on.
 The project is deliberately layered so ten people can work without editing the
 same file:
 
-1. **Store:** `store.py` + `test_store.py`.
-2. **Format:** `encode_snapshot` / `decode_snapshot` + format tests.
-3. **Writer:** `write_snapshot_file` + failure tests for `fsync` and rename.
-4. **Restore:** `SnapshotManager.restore` + corruption tests.
-5. **API:** `server.py` routes + API tests.
-6. **GUI core:** table, add/edit/delete in `app.js`.
+1. **Store:** `src/hashmap.c`, `src/store.c`, `tests/test_store.c`.
+2. **Format:** encode/decode in `src/snapshot.c`, `tests/test_snapshot.c`.
+3. **Writer:** `kvs_platform_write_atomic()` and failure tests for `fsync` and
+   rename.
+4. **Restore:** `kvs_snapshot_manager_restore()` and corruption tests.
+5. **API:** routes and HTTP parsing in `src/server.c`, `tests/test_api.c`.
+6. **GUI core:** table, add/edit/delete in `web/app.js`.
 7. **GUI polish:** snapshots, restore confirmation, errors, responsive CSS.
 8. **QA lead:** test matrix, failure injection, acceptance checklist.
 9. **QA/tester:** CI, clean-clone test, manual regression.
 10. **Docs lead:** report, diagrams, demo script, slides.
 
-The team lead owns the interfaces: `KVStore` methods, snapshot file format, API
-JSON shape, and the error model. Freezing those interfaces early is what lets
-everyone work in parallel.
+The team lead owns the interfaces: `KvStore` functions, the `KVSN` file format,
+the API JSON shape, and the error model. Freezing those interfaces early is what
+lets everyone work in parallel.

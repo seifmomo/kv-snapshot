@@ -17,7 +17,7 @@ The PDF builder uses only the Python standard library plus a local Chrome or
 Edge installation.  ``pdfminer.six`` is optional and only used to measure the
 rendered pages so the table of contents can show page numbers.  The slide
 builder additionally needs ``python-pptx`` (the only documentation dependency;
-the kvstore itself has none).
+the C program itself has none).
 """
 
 from __future__ import annotations
@@ -409,10 +409,10 @@ def cover_html(kind: str, team: dict) -> str:
         title = 'KV <em>Snapshot</em>'
         kicker = "A crash-safe key–value store"
         subtitle = (
-            "Atomic, checksummed snapshots for an in-memory store, with a REST "
-            "API, a browser dashboard, and 72 tests."
+            "Atomic, checksummed snapshots for an in-memory store in C99, with a "
+            "REST API, a browser dashboard, and 78 test functions."
         )
-        foot = "Python 3 standard library · 72 automated tests · Windows & Linux"
+        foot = "C99 · no runtime dependencies · 1,114 assertions · Windows & Linux"
         meta_items = [
             ("Team lead", leader),
             ("Course", course),
@@ -426,7 +426,7 @@ def cover_html(kind: str, team: dict) -> str:
             "A file-by-file walkthrough, 30 likely questions with short answers, "
             "and small live-modification exercises."
         )
-        foot = "KV Snapshot · Python 3 · 30 questions · live modifications"
+        foot = "KV Snapshot · C99 · 30 questions · live modifications"
         meta_items = [
             ("Project", "KV Snapshot"),
             ("Team lead", leader),
@@ -1410,7 +1410,7 @@ def build_slides(team: dict) -> None:
         6.1,
         3.5,
         0.8,
-        "Python standard library\n72 automated tests",
+        "C99 · no runtime dependencies\n78 test functions",
         size=11,
         color=muted,
         align=PP_ALIGN.RIGHT,
@@ -1429,8 +1429,8 @@ def build_slides(team: dict) -> None:
     bullets(
         slide,
         [
-            "The working set lives in a Python dictionary, so reads and writes are cheap.",
-            "A dictionary disappears when the process exits.",
+            "The working set lives in a C hash map, so reads and writes are cheap.",
+            "The map disappears when the process exits.",
             "A naïve save writes over the only file: a crash halfway through leaves a truncated file and destroys the old copy.",
             "The hard problem is not writing bytes; it is writing them safely.",
         ],
@@ -1458,7 +1458,7 @@ def build_slides(team: dict) -> None:
         2.45,
         4.35,
         1.7,
-        "write(file)\n  ↓ crash\nfile is half old, half new —\nand neither is usable.",
+        "fwrite(final)\n  ↓ crash\nfile is half old, half new —\nand neither is usable.",
         size=18,
         font="Consolas",
         color=clay,
@@ -1489,17 +1489,17 @@ def build_slides(team: dict) -> None:
         (
             0.65,
             "In memory",
-            "A thread-safe dict holds the live state. Reads and writes touch only memory.",
+            "A thread-safe hash map holds the live state. Reads and writes touch only memory.",
         ),
         (
             4.5,
             "Snapshot",
-            "Copy the dict under the lock, encode it, write a temporary file, fsync, rename.",
+            "Clone the map under the mutex, encode it, write a temp file, fsync, rename.",
         ),
         (
             8.35,
             "Restore",
-            "Read the whole file, verify every byte, build a new dict, then swap it in.",
+            "Read the whole file, verify every byte, build a new map, then swap it in.",
         ),
     ]
     for left, heading, body in cards:
@@ -1545,11 +1545,11 @@ def build_slides(team: dict) -> None:
         bullets(
             slide,
             [
-                "The store lock protects the dictionary for single operations.",
-                "A snapshot copies the dictionary under the lock and releases it immediately.",
-                "Encoding and disk I/O happen outside the store lock, so readers and writers continue.",
-                "The snapshot-manager lock serializes create and restore.",
-                "Restore validates into a new dictionary, then swaps one reference under the lock.",
+                "The store mutex protects the hash map for single operations.",
+                "A snapshot clones the map under the mutex and releases it immediately.",
+                "Encoding and disk I/O happen outside the store mutex, so readers and writers continue.",
+                "The snapshot-manager mutex serializes create and restore.",
+                "Restore validates into a new map, then swaps the map under the store mutex.",
             ],
             0.65,
             1.55,
@@ -1565,7 +1565,7 @@ def build_slides(team: dict) -> None:
             2.5,
             4.0,
             1.0,
-            "store lock\n  dict work only",
+            "store mutex\n  map work only",
             size=16,
             font="Consolas",
             color=paper_light,
@@ -1577,7 +1577,7 @@ def build_slides(team: dict) -> None:
             3.6,
             4.0,
             1.0,
-            "manager lock\n  create + restore",
+            "manager mutex\n  create + restore",
             size=16,
             font="Consolas",
             color=paper_light,
@@ -1589,7 +1589,7 @@ def build_slides(team: dict) -> None:
             4.85,
             4.0,
             0.8,
-            "Disk I/O never holds the store lock.",
+            "Disk I/O never holds the store mutex.",
             size=13,
             font="Georgia",
             italic=True,
@@ -1653,42 +1653,43 @@ def build_slides(team: dict) -> None:
         notes(
             slide,
             "These are tested, not just claimed. The failure-mode tests inject "
-            "OSError at the fsync and rename boundaries.",
+            "errors at the write, fsync, rename, and read boundaries.",
         )
 
         # 10. Testing -------------------------------------------------------
         slide = new_slide()
-        title(slide, "72 tests, including the unhappy paths.")
-        text(slide, 0.65, 1.55, 3.2, 1.5, "72", size=88, font="Georgia", color=clay)
-        text(slide, 0.7, 2.95, 3.3, 1.0, "automated tests\npassing", size=16, color=muted, line_spacing=1.3)
+        title(slide, "78 test functions, including the unhappy paths.")
+        text(slide, 0.65, 1.55, 3.2, 1.5, "78", size=88, font="Georgia", color=clay)
+        text(slide, 0.7, 2.95, 3.3, 1.1, "test functions\n1,114 assertions", size=16, color=muted, line_spacing=1.3)
         table_rows = [
-            ("Store", "18", "validation, CRUD, concurrency"),
-            ("Snapshot", "28", "format, corruption, path safety"),
-            ("Failure modes", "8", "disk full, rename failure"),
+            ("Store", "13", "validation, CRUD, concurrency"),
+            ("Snapshot", "27", "format, corruption, path safety"),
+            ("Failure modes", "9", "write, fsync, rename, read"),
+            ("JSON", "11", "escapes, Unicode, invalid input"),
             ("API", "18", "HTTP, errors, restore"),
         ]
-        top = 1.65
+        top = 1.55
         for name, count, focus in table_rows:
-            text(slide, 4.2, top, 1.9, 0.4, name, size=15, bold=True)
-            text(slide, 6.15, top, 0.8, 0.4, count, size=15, color=clay)
-            text(slide, 7.0, top, 5.5, 0.4, focus, size=14, color=muted)
+            text(slide, 4.2, top, 2.0, 0.4, name, size=15, bold=True)
+            text(slide, 6.25, top, 0.8, 0.4, count, size=15, color=clay)
+            text(slide, 7.05, top, 5.5, 0.4, focus, size=14, color=muted)
             connector = slide.shapes.add_connector(
                 1, Inches(4.2), Inches(top + 0.43), Inches(12.55), Inches(top + 0.43)
             )
             connector.line.color.rgb = line
             connector.line.width = Pt(0.6)
-            top += 0.72
+            top += 0.62
         text(
             slide,
             4.2,
-            4.75,
+            4.95,
             8.3,
-            1.0,
-            "Failure injection patches os.fsync and os.replace, flips a snapshot byte, "
-            "truncates a file, and runs four snapshot threads at once.",
-            size=14,
+            1.1,
+            "KVS_FAIL_* hooks inject write, fsync, rename, and read errors. "
+            "The suite also flips a byte, truncates a file, and runs four snapshot threads.",
+            size=13,
             color=ink_soft,
-            line_spacing=1.3,
+            line_spacing=1.25,
         )
         notes(
             slide,
@@ -1733,7 +1734,7 @@ def build_slides(team: dict) -> None:
             "is saved. The UI does not pretend durability is automatic.",
         )
 
-        # 12. Trade-offs + Python ------------------------------------------
+        # 12. Trade-offs + C -----------------------------------------------
         slide = new_slide()
         title(slide, "Deliberate limits, deliberate language.")
         card(slide, 0.65, 1.7, 5.9, 4.5, fill=sage_light, border=line)
@@ -1780,7 +1781,7 @@ def build_slides(team: dict) -> None:
             6.35,
             12.0,
             0.5,
-            "Python exposes the same OS primitives as C or Go: open, fsync, descriptors, os.replace.",
+            "C exposes the actual OS primitives: file descriptors, fsync/_commit, rename, threads, sockets.",
             size=13,
             font="Georgia",
             italic=True,
@@ -1815,7 +1816,7 @@ def build_slides(team: dict) -> None:
             4.78,
             6.0,
             1.1,
-            "python -m kvstore --demo --open\npython -m unittest discover -s tests -v",
+            "mingw32-make\nkv-snapshot.exe serve --demo --open\nmingw32-make test",
             size=13,
             font="Consolas",
             color=paper_light,

@@ -1,15 +1,16 @@
 # Demo Script
 
 A reliable 5–7 minute demo for the doctor. Commands are shown for Windows
-(PowerShell); Linux/macOS equivalents are the same with `python3`.
+(PowerShell); Linux/macOS equivalents use `make` and `./kv-snapshot`.
 
 ## 0. Before the room
 
 ```powershell
 cd "D:\programming\projects\system programming\kv-snapshot"
 Remove-Item -Recurse -Force snapshots -ErrorAction SilentlyContinue
-python -m unittest discover -s tests
-python -m kvstore --demo --open
+mingw32-make test
+mingw32-make
+kv-snapshot.exe serve --demo --open
 ```
 
 Keep a second terminal open in the project folder.
@@ -50,14 +51,18 @@ The last 32 bytes are the SHA-256 trailer.
 ## 4. Change data, then restore (1 minute)
 
 1. Delete `team_lead` and `course` in the GUI.
-2. Show that the store lost those keys, but the snapshot still has them.
-3. Click **Restore** on the snapshot and confirm.
-4. Show that the deleted keys are back and `demo_owner` is gone.
+2. Add a new key `after_snapshot` with the value `this write is not in the snapshot`.
+3. Show that the store lost two keys and gained one, while the snapshot still
+   holds the original six plus `demo_owner`.
+4. Click **Restore** on the snapshot and confirm.
+5. Show that `team_lead` and `course` are back, `demo_owner` is still there
+   because the snapshot captured it, and `after_snapshot` is gone.
 
 Say:
 
 > Restore replaces the live state with the snapshot's point-in-time state.
-> It is a deliberate rollback, not a merge.
+> It is a deliberate rollback, not a merge. A write made after the snapshot
+> disappears; a key that was in the snapshot returns.
 
 ## 5. Corrupt a snapshot (2 minutes)
 
@@ -77,9 +82,9 @@ $bytes[$bytes.Length - 1] = $bytes[$bytes.Length - 1] -bxor 0xFF
 3. Show that the live entries are still there.
 4. Say:
 
-> The checksum is checked before parsing. Parsing builds a new dictionary.
-> Only a fully valid snapshot is swapped in. A failed restore cannot partially
-> destroy live state.
+> The checksum is checked before any length field is trusted. Parsing builds a
+> new hash map. Only a fully valid snapshot is swapped in. A failed restore
+> cannot partially destroy live state.
 
 5. Delete the corrupt file so the demo can continue:
 
@@ -90,25 +95,29 @@ Remove-Item $file
 ## 6. Show the tests (1 minute)
 
 ```powershell
-python -m unittest discover -s tests -v
+mingw32-make test
 ```
 
 Highlight the failure-injection tests by name:
 
-- `test_fsync_failure_keeps_previous_snapshot_and_cleans_temp`
-- `test_rename_failure_keeps_previous_snapshot_and_cleans_temp`
-- `test_corrupted_restore_does_not_change_live_store`
-- `test_concurrent_creates_are_serialized_and_all_valid`
-- `test_snapshot_is_a_point_in_time_copy`
+- `fsync failure keeps the old snapshot and cleans temp`
+- `rename failure keeps the old snapshot and cleans temp`
+- `corrupt restore leaves the live store untouched`
+- `concurrent creates are serialized and all valid`
+- `a snapshot is a point-in-time copy`
 
-Current result: **72 tests, all passing**.
+Current result: **78 test functions, 1,114 assertions, 0 failures**.
+
+The failure tests use environment hooks in the platform layer:
+`KVS_FAIL_WRITE`, `KVS_FAIL_FSYNC`, `KVS_FAIL_RENAME`, and `KVS_FAIL_READ`.
+No test-only branches exist in the snapshot protocol itself.
 
 ## 7. Optional: restart with the latest snapshot
 
 Stop the server with `Ctrl+C`, then:
 
 ```powershell
-python -m kvstore --load-latest --open
+kv-snapshot.exe serve --load-latest --open
 ```
 
 The newest snapshot is restored before the server starts serving.
@@ -118,30 +127,34 @@ The newest snapshot is restored before the server starts serving.
 ```powershell
 # Stop the server first (Ctrl+C), then start clean:
 Remove-Item -Recurse -Force snapshots
-python -m kvstore --demo --open
+kv-snapshot.exe serve --demo --open
 ```
 
 If port 8080 is busy:
 
 ```powershell
-python -m kvstore --demo --port 8090 --open
+kv-snapshot.exe serve --demo --port 8090 --open
 ```
 
 If the browser does not open, visit the URL printed in the terminal.
 
-## What to say if asked “why Python?”
+## What to say if asked “why C?”
 
-> The project is about operating-system behaviour, not language syntax.
-> Python exposes the exact operations we need: `os.fsync`, `os.replace`,
-> file descriptors, and directory `fsync`. The code is small enough to defend
-> line by line, and the architecture ports directly to C or Go. The GIL does
-> not make check-then-write atomic, so the store still has an explicit lock.
+> The assignment requires C, and C is the right language for the subject:
+> the project shows the actual operating-system primitives instead of hiding
+> them behind a runtime. I manage the hash map, buffers, file descriptors,
+> `fsync`/`_commit`, rename atomicity, byte order, and error paths directly.
+> The platform layer isolates the only non-portable parts: Win32 threads and
+> sockets versus pthreads and POSIX sockets. The snapshot protocol itself is
+> plain C99 and shared by both builds.
 
 ## What not to claim
 
 - Do not say “the data is saved automatically.” It is not: a snapshot is an
   explicit operation.
-- Do not say “the snapshot is always atomic everywhere.” `os.replace` is atomic
-  on one filesystem; that is why the temp file is in the same directory.
+- Do not say “the snapshot is always atomic everywhere.” `rename` is atomic on
+  one filesystem; that is why the temp file is in the same directory.
 - Do not say “the checksum makes the file secret.” It detects accidental
   corruption; it is not encryption or authentication.
+- Do not say “the process can never lose a write.” A write is in memory until a
+  snapshot succeeds.
