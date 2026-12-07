@@ -38,7 +38,10 @@ jobs:
       - name: Test (Windows)
         if: runner.os == 'Windows'
         shell: msys2 {0}
-        run: make test
+        run: |
+          # MSYS2 bash does not search the current directory for bare names.
+          export PATH="$PWD:$PATH"
+          make test
 
       - name: Build (Linux)
         if: runner.os == 'Linux'
