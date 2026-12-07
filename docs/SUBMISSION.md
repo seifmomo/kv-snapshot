@@ -31,6 +31,8 @@ Use this list before handing the project in or presenting it.
 
 - [ ] [`KV-Snapshot-Project-Report.pdf`](KV-Snapshot-Project-Report.pdf) opens
       and the contents page numbers match.
+- [ ] [`KV-Snapshot-Project-Guide.pdf`](KV-Snapshot-Project-Guide.pdf) opens;
+      it is the start-here guide for running and understanding the project.
 - [ ] [`KV-Snapshot-Code-Discussion-Guide.pdf`](KV-Snapshot-Code-Discussion-Guide.pdf)
       opens.
 - [ ] [`KV-Snapshot-Presentation.pptx`](KV-Snapshot-Presentation.pptx) opens and

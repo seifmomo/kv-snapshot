@@ -268,6 +268,7 @@ kv-snapshot/
 
 ## Documentation
 
+- **Complete project guide (start here):** [`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md) · [PDF](docs/KV-Snapshot-Project-Guide.pdf)
 - **Project report (PDF):** [`docs/KV-Snapshot-Project-Report.pdf`](docs/KV-Snapshot-Project-Report.pdf)
 - **Code discussion / viva guide (PDF):** [`docs/KV-Snapshot-Code-Discussion-Guide.pdf`](docs/KV-Snapshot-Code-Discussion-Guide.pdf)
 - **Presentation:** [`docs/KV-Snapshot-Presentation.pptx`](docs/KV-Snapshot-Presentation.pptx)

@@ -82,6 +82,7 @@ def main() -> int:
         "Run: kv-snapshot serve --demo --open",
         "Docs: docs/KV-Snapshot-Project-Report.pdf",
         "      docs/KV-Snapshot-Code-Discussion-Guide.pdf",
+        "      docs/KV-Snapshot-Project-Guide.pdf",
         "      docs/KV-Snapshot-Presentation.pptx",
         "",
         (

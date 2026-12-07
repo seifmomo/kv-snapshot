@@ -11,6 +11,7 @@ Outputs
 -------
     docs/KV-Snapshot-Project-Report.pdf
     docs/KV-Snapshot-Code-Discussion-Guide.pdf
+    docs/KV-Snapshot-Project-Guide.pdf
     docs/KV-Snapshot-Presentation.pptx
 
 The PDF builder uses only the Python standard library plus a local Chrome or
@@ -41,8 +42,10 @@ TEAM_FILE = DOCS / "team.json"
 
 REPORT_MD = DOCS / "REPORT.md"
 GUIDE_MD = DOCS / "CODE_GUIDE.md"
+WALKTHROUGH_MD = DOCS / "PROJECT_GUIDE.md"
 REPORT_PDF = DOCS / "KV-Snapshot-Project-Report.pdf"
 GUIDE_PDF = DOCS / "KV-Snapshot-Code-Discussion-Guide.pdf"
+WALKTHROUGH_PDF = DOCS / "KV-Snapshot-Project-Guide.pdf"
 SLIDES_PPTX = DOCS / "KV-Snapshot-Presentation.pptx"
 
 TEAM_PLACEHOLDER = "<!-- TEAM_TABLE -->"
@@ -416,6 +419,20 @@ def cover_html(kind: str, team: dict) -> str:
         meta_items = [
             ("Team lead", leader),
             ("Course", course),
+            ("Semester", semester),
+            ("Date", submission),
+        ]
+    elif kind == "walkthrough":
+        title = "Project<br><em>Walkthrough</em>"
+        kicker = "From first build to code discussion"
+        subtitle = (
+            "How to run the project, how every module fits together, and the "
+            "safety story behind atomic snapshots."
+        )
+        foot = "KV Snapshot · C99 · build · architecture · demo · viva"
+        meta_items = [
+            ("Project", "KV Snapshot"),
+            ("Team lead", leader),
             ("Semester", semester),
             ("Date", submission),
         ]
@@ -1868,6 +1885,16 @@ def main() -> int:
             kind="guide",
             title="KV Snapshot — Code Discussion & Viva Guide",
             running_left="KV Snapshot · Code Discussion Guide",
+            team=team,
+            strip_front_matter=True,
+            toc_offset=1,
+        )
+        build_pdf(
+            WALKTHROUGH_MD,
+            WALKTHROUGH_PDF,
+            kind="walkthrough",
+            title="KV Snapshot — Complete Project Guide",
+            running_left="KV Snapshot · Complete Project Guide",
             team=team,
             strip_front_matter=True,
             toc_offset=1,
