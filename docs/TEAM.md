@@ -1,25 +1,24 @@
 # Team Roles and Contributions
 
-> **Status:** working draft. Seif Eldin Mohamed is the team lead and the
-> institution is Egyptian Chinese University (ECU). Replace the
-> `[Member …]` placeholders in [`team.json`](team.json), then run
-> `python tools/build_docs.py` to regenerate the report PDF with the final
-> names.
+> **Team:** Seif Eldin Mohamed (team lead) and nine team members, Egyptian
+> Chinese University (ECU), Fall 2026. Student IDs and role assignments are
+> recorded in [`team.json`](team.json). Contribution percentages are
+> intentionally blank until the team confirms the final split.
 
 ## Team
 
-| # | Member | Role | Main responsibility |
-| --- | --- | --- | --- |
-| 1 | **Seif Eldin Mohamed** | Team Lead / Integrator | Architecture, integration, core implementation, code review, final delivery |
-| 2 | [Member 2] | Store Developer | Hash map, validation, mutex protection, CRUD |
-| 3 | [Member 3] | Snapshot Writer | Binary encoding, temp file, `fsync`, atomic rename |
-| 4 | [Member 4] | Restore & Validation | Decoding, bounds checks, checksum, whole-state swap |
-| 5 | [Member 5] | API Developer | HTTP parser, routes, JSON validation, status/error codes |
-| 6 | [Member 6] | GUI Developer 1 | Layout, key/value table, add/edit/delete interactions |
-| 7 | [Member 7] | GUI Developer 2 | Snapshot/restore controls, status and error display |
-| 8 | [Member 8] | QA Lead | Test plan, edge cases, failure injection, demo rehearsal |
-| 9 | [Member 9] | QA / Tester | Unit/integration tests, CI, clean-clone build check |
-| 10 | [Member 10] | Documentation Lead | Report, README, diagrams, demo script |
+| # | Member | Student ID | Role | Main responsibility |
+| --- | --- | --- | --- | --- |
+| 1 | **Seif Eldin Mohamed** | `692501076` | Team Lead / Integrator | Architecture, integration, core implementation, code review, final delivery |
+| 2 | Omar abdelghafar | `692400703` | Store Developer | Hash map, validation, mutex protection, CRUD |
+| 3 | Jana Khaled Gamal | `692400701` | Snapshot Writer | Binary encoding, temp file, `fsync`, atomic rename |
+| 4 | Mohamed Tarek | `692400751` | Restore & Validation | Decoding, bounds checks, checksum, whole-state swap |
+| 5 | Youssef Hesham | `692400710` | API Developer | HTTP parser, routes, JSON validation, status/error codes |
+| 6 | Adham Ashraf Mahmoud | `692400755` | GUI Developer 1 | Layout, key/value table, add/edit/delete interactions |
+| 7 | Jana Khaled Abd El Halim | `692400697` | GUI Developer 2 | Snapshot/restore controls, status and error display |
+| 8 | Mariam Wael | `692400749` | QA Lead | Test plan, edge cases, failure injection, demo rehearsal |
+| 9 | Yassmina Ahmed Yasser | `692400277` | QA / Tester | Unit/integration tests, CI, clean-clone build check |
+| 10 | Samir Mohamed Samir | `692400757` | Documentation Lead | Report, README, diagrams, demo script |
 
 Every change should be reviewed by at least one other member before merging.
 
@@ -43,18 +42,18 @@ Every change should be reviewed by at least one other member before merging.
 Fill this table after the team confirms the final split. Do not publish numbers
 that the team has not agreed on.
 
-| Member | Code | Tests | Documentation | Integration | Total |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Seif Eldin Mohamed |  |  |  |  |  |
-| [Member 2] |  |  |  |  |  |
-| [Member 3] |  |  |  |  |  |
-| [Member 4] |  |  |  |  |  |
-| [Member 5] |  |  |  |  |  |
-| [Member 6] |  |  |  |  |  |
-| [Member 7] |  |  |  |  |  |
-| [Member 8] |  |  |  |  |  |
-| [Member 9] |  |  |  |  |  |
-| [Member 10] |  |  |  |  |  |
+| Member | Student ID | Code | Tests | Documentation | Integration | Total |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Seif Eldin Mohamed | `692501076` |  |  |  |  |  |
+| Omar abdelghafar | `692400703` |  |  |  |  |  |
+| Jana Khaled Gamal | `692400701` |  |  |  |  |  |
+| Mohamed Tarek | `692400751` |  |  |  |  |  |
+| Youssef Hesham | `692400710` |  |  |  |  |  |
+| Adham Ashraf Mahmoud | `692400755` |  |  |  |  |  |
+| Jana Khaled Abd El Halim | `692400697` |  |  |  |  |  |
+| Mariam Wael | `692400749` |  |  |  |  |  |
+| Yassmina Ahmed Yasser | `692400277` |  |  |  |  |  |
+| Samir Mohamed Samir | `692400757` |  |  |  |  |  |
 
 ## Meeting log template
 

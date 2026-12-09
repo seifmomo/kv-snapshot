@@ -4,15 +4,16 @@ Use this list before handing the project in or presenting it.
 
 ## 1. Team data
 
-- [ ] Open [`docs/team.json`](team.json).
-- [ ] Replace every `[Member …]` name and the `"Planned: …"` contribution text.
+- [ ] Confirm the ten names and student IDs in [`docs/team.json`](team.json)
+      match the official roster.
 - [ ] Confirm the institution line on the cover (currently Egyptian Chinese
       University (ECU)); add `submission_date` to `team.json` only if the cover
       should show a date.
-- [ ] Confirm the contribution percentages in [`docs/TEAM.md`](TEAM.md); do not
-      publish numbers the team has not agreed on.
-- [ ] Run `python tools/build_docs.py` to rebuild the PDFs and slides with the
-      final names.
+- [ ] Confirm role assignments in [`docs/TEAM.md`](TEAM.md).
+- [ ] Fill in the contribution percentages only after the team agrees on them;
+      they are intentionally blank.
+- [ ] Run `python tools/build_docs.py` to rebuild the PDFs and slides after any
+      team-data change.
 
 ## 2. Verification
 
@@ -37,7 +38,8 @@ Use this list before handing the project in or presenting it.
       opens.
 - [ ] [`KV-Snapshot-Presentation.pptx`](KV-Snapshot-Presentation.pptx) opens and
       the speaker notes are present.
-- [ ] The report's team table shows the final names, not brackets.
+- [ ] The report's team table shows the final names and student IDs, not
+      brackets.
 - [ ] The repository URL in the README and slides is correct.
 
 ## 4. Repository

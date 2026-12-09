@@ -368,6 +368,7 @@ def team_table(team: dict) -> str:
     pending = False
     for member in team.get("members", []):
         name = str(member.get("name", ""))
+        student_id = str(member.get("id", ""))
         role = str(member.get("role", ""))
         contribution = str(member.get("contributions", ""))
         is_pending = name.strip().startswith("[")
@@ -376,6 +377,7 @@ def team_table(team: dict) -> str:
         rows.append(
             "<tr>"
             f"<td{name_class}>{html.escape(name)}</td>"
+            f'<td class="member-id">{html.escape(student_id)}</td>'
             f"<td>{html.escape(role)}</td>"
             f"<td>{html.escape(contribution)}</td>"
             "</tr>"
@@ -388,7 +390,7 @@ def team_table(team: dict) -> str:
     )
     return (
         '<table class="team-table"><thead><tr>'
-        "<th>Member</th><th>Role</th><th>Contribution</th>"
+        "<th>Member</th><th>Student ID</th><th>Role</th><th>Contribution</th>"
         "</tr></thead><tbody>"
         + "".join(rows)
         + "</tbody></table>"
@@ -672,7 +674,12 @@ figcaption {{
   font-size: 8.2pt;
   font-style: normal;
 }}
+.team-table {{
+  page-break-inside: avoid;
+  break-inside: avoid;
+}}
 .team-table td:first-child {{ white-space: nowrap; }}
+.team-table .member-id {{ white-space: nowrap; font-variant-numeric: tabular-nums; }}
 .pending {{ color: {CLAY_DEEP}; }}
 .pending-note {{
   margin-top: 3pt;
@@ -1440,7 +1447,50 @@ def build_slides(team: dict) -> None:
         "with an atomic protocol.",
     )
 
-    # 2. Problem -----------------------------------------------------------
+    # 2. Team ---------------------------------------------------------------
+    slide = new_slide()
+    title(slide, "Ten people, one interface.")
+    members = team.get("members", [])
+    for column, group in enumerate((members[:5], members[5:10])):
+        left = 0.6 + column * 6.2
+        for row, member in enumerate(group):
+            top = 1.55 + row * 1.04
+            name = str(member.get("name", ""))
+            student_id = str(member.get("id", ""))
+            role = str(member.get("role", ""))
+            card(slide, left, top, 5.9, 0.9)
+            text(slide, left + 0.2, top + 0.1, 3.8, 0.3, name, size=13, bold=True)
+            text(slide, left + 0.2, top + 0.43, 3.8, 0.3, role, size=9.5, color=muted)
+            text(
+                slide,
+                left + 4.05,
+                top + 0.22,
+                1.65,
+                0.35,
+                student_id,
+                size=11.5,
+                font="Consolas",
+                color=clay,
+                align=PP_ALIGN.RIGHT,
+            )
+    text(
+        slide,
+        0.6,
+        6.7,
+        12.1,
+        0.3,
+        "One shared interface: store, snapshot, restore, API, dashboard, tests.",
+        size=10,
+        color=muted,
+    )
+    notes(
+        slide,
+        "Introduce the team briefly. The project was split by layer and interface "
+        "so each member could own one vertical slice: store, snapshot writer, "
+        "restore, API, dashboard, QA, and documentation.",
+    )
+
+    # 3. Problem -----------------------------------------------------------
     slide = new_slide()
     title(slide, "Memory is fast. A crash is unforgiving.")
     bullets(
@@ -1499,7 +1549,7 @@ def build_slides(team: dict) -> None:
         "The fix is not a bigger write buffer; it is an ordering protocol.",
     )
 
-    # 3. The idea ----------------------------------------------------------
+    # 4. The idea ----------------------------------------------------------
     slide = new_slide()
     title(slide, "One core, two explicit operations.")
     cards = [
@@ -1542,7 +1592,7 @@ def build_slides(team: dict) -> None:
         "or a test around them.",
     )
 
-    # 4. Architecture ------------------------------------------------------
+    # 5. Architecture ------------------------------------------------------
     slide = new_slide()
     title(slide, "Five layers, one implementation of each rule.")
     with tempfile.TemporaryDirectory(prefix="kv-slides-") as temp:
@@ -1556,7 +1606,7 @@ def build_slides(team: dict) -> None:
             "disk. The CLI bypasses HTTP but still uses the same store and manager.",
         )
 
-        # 5. Concurrency ----------------------------------------------------
+        # 6. Concurrency ----------------------------------------------------
         slide = new_slide()
         title(slide, "A snapshot is a point in time, not a live view.")
         bullets(
@@ -1618,7 +1668,7 @@ def build_slides(team: dict) -> None:
             "one protects data, the other serializes a whole file operation.",
         )
 
-        # 6. File format ----------------------------------------------------
+        # 7. File format ----------------------------------------------------
         slide = new_slide()
         title(slide, "A small, explicit binary format.")
         format_png = temp_path / "file-format.png"
@@ -1630,7 +1680,7 @@ def build_slides(team: dict) -> None:
             "verified before any entry length is trusted.",
         )
 
-        # 7. Atomic write ---------------------------------------------------
+        # 8. Atomic write ---------------------------------------------------
         slide = new_slide()
         title(slide, "Publish only a complete file.")
         atomic_png = temp_path / "atomic.png"
@@ -1642,7 +1692,7 @@ def build_slides(team: dict) -> None:
             "flushed, fsynced, renamed, and the directory is fsynced on POSIX.",
         )
 
-        # 8. Restore --------------------------------------------------------
+        # 9. Restore --------------------------------------------------------
         slide = new_slide()
         title(slide, "A failed restore changes nothing.")
         restore_png = temp_path / "restore.png"
@@ -1654,7 +1704,7 @@ def build_slides(team: dict) -> None:
             "as it was; the user gets a 422 and can try another snapshot.",
         )
 
-        # 9. Failure matrix -------------------------------------------------
+        # 10. Failure matrix -------------------------------------------------
         slide = new_slide()
         title(slide, "Failure is part of the design.")
         failure_cards = [
@@ -1673,7 +1723,7 @@ def build_slides(team: dict) -> None:
             "errors at the write, fsync, rename, and read boundaries.",
         )
 
-        # 10. Testing -------------------------------------------------------
+        # 11. Testing -------------------------------------------------------
         slide = new_slide()
         title(slide, "78 test functions, including the unhappy paths.")
         text(slide, 0.65, 1.55, 3.2, 1.5, "78", size=88, font="Georgia", color=clay)
@@ -1714,7 +1764,7 @@ def build_slides(team: dict) -> None:
             "tests that would fail if the protocol regressed.",
         )
 
-        # 11. Dashboard -----------------------------------------------------
+        # 12. Dashboard -----------------------------------------------------
         slide = new_slide()
         title(slide, "The dashboard makes durability visible.")
         bullets(
@@ -1751,7 +1801,7 @@ def build_slides(team: dict) -> None:
             "is saved. The UI does not pretend durability is automatic.",
         )
 
-        # 12. Trade-offs + C -----------------------------------------------
+        # 13. Trade-offs + C -----------------------------------------------
         slide = new_slide()
         title(slide, "Deliberate limits, deliberate language.")
         card(slide, 0.65, 1.7, 5.9, 4.5, fill=sage_light, border=line)
@@ -1810,7 +1860,7 @@ def build_slides(team: dict) -> None:
             "protocol, not about rebuilding a production database.",
         )
 
-        # 13. Closing -------------------------------------------------------
+        # 14. Closing -------------------------------------------------------
         slide = new_slide()
         text(slide, 0.65, 1.25, 11.8, 0.4, "QUESTIONS", size=10, color=clay, bold=True)
         text(slide, 0.62, 1.75, 11.8, 1.2, "Thank you.", size=54, font="Georgia")

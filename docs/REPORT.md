@@ -668,26 +668,16 @@ explicitly rather than hidden.
 # 13. Team Roles
 
 The team followed a layered split so that each person could own a file or a
-vertical slice without blocking others. The full table is in `docs/TEAM.md`;
-final names and percentages are filled in through `docs/team.json` before
-submission.
-
-| Role | Responsibility |
-| --- | --- |
-| Team Lead / Integrator | Architecture, interfaces, integration, reviews |
-| Store Developer | Hash map, validation, mutex protection |
-| Snapshot Writer | Encoding, temp file, `fsync`, rename |
-| Restore & Validation | Checksums, parsing, safe swap |
-| API Developer | HTTP parser, routes, JSON, status codes |
-| GUI Developer 1 | Table, add/edit/delete |
-| GUI Developer 2 | Snapshot controls, errors, responsive layout |
-| QA Lead | Test plan, failure injection, acceptance |
-| QA / Tester | Unit/integration tests, CI, clean build |
-| Documentation Lead | Report, README, diagrams, demo |
+vertical slice without blocking others. The full table, including student IDs,
+is in `docs/TEAM.md`; the same data drives this report through
+`docs/team.json`. Contribution percentages remain blank until the team confirms
+the final split.
 
 ### 13.1 Team members
 
-> Names and contribution percentages are maintained in `docs/team.json`.
+> Names, student IDs, and role assignments are maintained in
+> [`team.json`](team.json). Contribution percentages are pending team
+> confirmation.
 
 <!-- TEAM_TABLE -->
 

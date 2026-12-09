@@ -281,11 +281,23 @@ kv-snapshot/
 
 ## Team
 
-**Team Lead:** Seif Eldin Mohamed
+**Team Lead:** Seif Eldin Mohamed (`692501076`)
 
-Roles and contribution placeholders are in [`docs/TEAM.md`](docs/TEAM.md).
-Update `docs/team.json` and run `python tools/build_docs.py` to regenerate the
-report with final names.
+| Member | Student ID | Role |
+| --- | --- | --- |
+| Seif Eldin Mohamed | `692501076` | Team Lead / Integrator |
+| Omar abdelghafar | `692400703` | Store Developer |
+| Jana Khaled Gamal | `692400701` | Snapshot Writer |
+| Mohamed Tarek | `692400751` | Restore & Validation |
+| Youssef Hesham | `692400710` | API Developer |
+| Adham Ashraf Mahmoud | `692400755` | GUI Developer 1 |
+| Jana Khaled Abd El Halim | `692400697` | GUI Developer 2 |
+| Mariam Wael | `692400749` | QA Lead |
+| Yassmina Ahmed Yasser | `692400277` | QA / Tester |
+| Samir Mohamed Samir | `692400757` | Documentation Lead |
+
+Full responsibilities are in [`docs/TEAM.md`](docs/TEAM.md). Contribution
+percentages are intentionally pending until the team confirms the final split.
 
 ## License
 

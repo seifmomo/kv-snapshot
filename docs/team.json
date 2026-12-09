@@ -7,53 +7,63 @@
   "members": [
     {
       "name": "Seif Eldin Mohamed",
+      "id": "692501076",
       "role": "Team Lead / Integrator",
       "contributions": "Architecture, core store, snapshot engine, REST API, dashboard, tests, documentation, integration."
     },
     {
-      "name": "[Member 2]",
+      "name": "Omar abdelghafar",
+      "id": "692400703",
       "role": "Store Developer",
-      "contributions": "Planned: C hash map, validation, mutex protection, CRUD."
+      "contributions": "C hash map, validation, mutex protection, CRUD."
     },
     {
-      "name": "[Member 3]",
+      "name": "Jana Khaled Gamal",
+      "id": "692400701",
       "role": "Snapshot Writer",
-      "contributions": "Planned: binary encoding, temp file, fsync, atomic rename."
+      "contributions": "Binary encoding, temp file, fsync, atomic rename."
     },
     {
-      "name": "[Member 4]",
+      "name": "Mohamed Tarek",
+      "id": "692400751",
       "role": "Restore & Validation",
-      "contributions": "Planned: decoding, bounds checks, checksum, safe whole-state swap."
+      "contributions": "Decoding, bounds checks, checksum, safe whole-state swap."
     },
     {
-      "name": "[Member 5]",
+      "name": "Youssef Hesham",
+      "id": "692400710",
       "role": "API Developer",
-      "contributions": "Planned: HTTP parser, REST endpoints, JSON validation, error mapping."
+      "contributions": "HTTP parser, REST endpoints, JSON validation, error mapping."
     },
     {
-      "name": "[Member 6]",
+      "name": "Adham Ashraf Mahmoud",
+      "id": "692400755",
       "role": "GUI Developer 1",
-      "contributions": "Planned: layout, entry table, add/edit/delete flow."
+      "contributions": "Layout, entry table, add/edit/delete flow."
     },
     {
-      "name": "[Member 7]",
+      "name": "Jana Khaled Abd El Halim",
+      "id": "692400697",
       "role": "GUI Developer 2",
-      "contributions": "Planned: snapshot/restore controls, status, error display."
+      "contributions": "Snapshot/restore controls, status, error display."
     },
     {
-      "name": "[Member 8]",
+      "name": "Mariam Wael",
+      "id": "692400749",
       "role": "QA Lead",
-      "contributions": "Planned: test plan, edge cases, failure injection."
+      "contributions": "Test plan, edge cases, failure injection."
     },
     {
-      "name": "[Member 9]",
+      "name": "Yassmina Ahmed Yasser",
+      "id": "692400277",
       "role": "QA / Tester",
-      "contributions": "Planned: unit and integration tests, CI setup."
+      "contributions": "Unit and integration tests, CI setup."
     },
     {
-      "name": "[Member 10]",
+      "name": "Samir Mohamed Samir",
+      "id": "692400757",
       "role": "Documentation Lead",
-      "contributions": "Planned: report, README, diagrams, demo script."
+      "contributions": "Report, README, diagrams, demo script."
     }
   ]
 }
